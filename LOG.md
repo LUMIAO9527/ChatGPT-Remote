@@ -5,7 +5,41 @@
 ## 2026-12-07 本地插件 2.4.2
 
 - 手机网页拆开发送与停止，保留具体连接原因，启动和连接页跟随系统深浅色。审批目录补齐类型和动作字段。
+- 验收生成的插件版本、原生浮层 DLL 和 2002 个包内文件校验值。Python 349 通过、13 跳过，网页 238 通过，浮层 100 种布局通过。
+
+## 2026-12-07 本地插件 2.4.2
+
+- 手机网页拆开发送与停止，保留具体连接原因，启动和连接页跟随系统深浅色。审批目录补齐类型和动作字段。
 - 验收生成的插件版本、原生浮层 DLL 和 2002 个包内文件校验值。Python 349 通过、13 跳过，网页 238 通过，浮层 100 种布局通过。320 像素宽的手机预览在浅色及深色下验证排队、停止与发送按钮位置。
+## 2026-12-06 手机网页状态与错误提示
+
+- 连接异常（warn/bad）时，顶栏 5px 状态点改为文字胶囊（「连接异常」「等待窗口」等），正常状态仍保持小点，不挤占标题；浅/深两套样式都已补齐。
+- `renderNotice` 不再把带原因的错误统一改写成「连接暂时中断」：包含 Rm、配对、窗口、输入框、权限、电脑等关键词的提示保留原文。
+- 提示条宽度增加视口钳制 `min(var(--notice-width,520px), calc(100vw - 24px))`，长原因不会横向溢出。
+- 发送与停止拆开：发送键始终是发送/排队；生成中出现独立方形停止键（`#stopReplyBtn`），空输入不再改变发送键语义，避免误中断长回复。`node --test` 用例同步改为分别验证两个控件，156 项通过。
+- 修正源/产物分叉：本轮改的是 `WindowsAgent/web/index.html`（源），并同步到 `plugin/core/web/`；此前两轮的网页改动只落在插件产物里，已一并回写源文件。两边现在逐字节一致。
+- 验证：`node --test WindowsAgent/tests/test_web.mjs` 156 项全过；Edge headless 强制 `data-tone=bad` 截图核对状态胶囊与原因文案，`calc(100vw - 24px)` 实测生效。证据在 `_wip/AUTO_20261206HarmonyNative/ux-check2/`。
+
+## 2026-12-06 结构化会话源（Codex app-server）
+
+- 参考 `code-desktop-service` 的架构，新增 `WindowsAgent/structured.py`：以 stdio JSON-RPC 连接本机 `codex app-server`，只读 `thread/list`、`thread/read`，把 turn/item 规范成现有消息结构（`turnId/channel/work/blocks`）。最近 8 轮、正文 4 万字符、附件 20 个；工具输出与原始参数不出电脑。
+- 新增 `/api/v2/capabilities`、`/api/v2/threads`、`/api/v2/conversation`，`/api/health` 增加 `structured`；写操作仍走窗口。`CR_STRUCTURED_MESSAGES=1` 时，窗口匹配到 `threadId` 的对话用结构化消息替换正文，失败静默回退（默认关闭）。
+- 验证：单元测试 4 项通过；真实 app-server 读到 5 条会话、首条 541 条消息；HTTP 端到端（配对 → capabilities → threads → conversation）返回 `source=app-server`。证据在 `_wip/AUTO_20261206HarmonyNative/appserver-schema/`、`probe_*.py` 与同批截图。
+- 追加：`clean_user_text` 去掉 Codex 注入的附件前言（只保留 `## My request:` 之后），单测增至 5 项通过；鸿蒙端已接入侧栏「Codex」只读入口。
+- 追加：`/api/composer` 的 `prompt` 增加 `kind` 与 `actions[]`（id/label/style/enabled/selected），动作 id 与原生条目一致，调用路径不变；mock 增加 `CR_MOCK_PROMPT=1` 审批样例，鸿蒙端原生审批卡已实测。
+- 追加：`/api/v2/conversation` 支持 `before=<turnId>` 按轮次向前翻页，响应带新的 `historyBefore`；单测覆盖 20 轮的三页切片，鸿蒙端「加载更早的消息」实测 154 条/页。
+- 追加：mock 增加 `CR_MOCK_PENDING=1`，在导航里标出一条待审批会话，供手机端待处理点验证。
+- 追加：mock 增加 `CR_MOCK_QUEUE=1`，预置生成中与一条排队消息，供手机端队列菜单验证。
+- 追加：`/api/v2/resource` 只读返回会话内图片（`imageGeneration.savedPath` 与 user 图片条目），后缀白名单 + 12 MB 上限；`normalize_thread` 新增 `imageGeneration` 映射，单测 8 项通过，鸿蒙端已内嵌显示 3 张生成图。
+- 未做：事件订阅、审批对象、发送分流；协议回归 60 项中 1 项为既有测试导入路径问题（`test_conversation`），与本轮无关。
+
+## 2026-12-06 鸿蒙原生客户端与深色启动
+
+- 新增 `ChatGPTRemote-HM` 0.1.0（ArkUI，`com.lumiere.chatgptremote`）：配对、当前对话、发送回执、工作过程、会话抽屉、窗口选择、电脑画面与点击。0.1.0 在独立模拟器（hdc 15601）对 `--mock` Agent 实测配对、读取、两次发送与画面点击；证据在 `_wip/AUTO_20261206HarmonyNative/`。
+- 手机网页：深色模式下启动页与首页改为深色底，消除冷启动白闪；首页 logo 下增加「轻点进入当前对话」可见提示（保留 aria）。用 Edge headless 深色渲染真实页面副本核对，截图见同批 `ux-check/`。
+- 桌面 Agent：控制台配对码说明由「15 分钟」改为「60 秒」，与 `PAIR_TTL_SECONDS` 一致（`WindowsAgent/agent.py` 与 `plugin/core/agent.py` 同步）。
+- 未部署：网页改动尚未重建/重装到运行中的插件副本；真机、扫码、附件、模型面板与队列操作未验证。
+- 体验审计与参考仓库结论见 `_wip/AUTO_20261206HarmonyNative/ux-audit.md` 与 `ref-report.md`。
 
 ## 2026-11-13 手机消息流与交互
 

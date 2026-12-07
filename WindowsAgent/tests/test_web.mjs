@@ -2351,7 +2351,7 @@ test('the composer sends and stops from separate controls',async()=>{
   const send=elements.get('sendEnterBtn'),stopButton=elements.get('stopReplyBtn'),message=elements.get('message');
   hooks.state.view='chat';
   hooks.applyConversationEvent(chatEvent({generating:true,queue:running}));
-  assert.equal(send.getAttribute('aria-label'),'发送');
+  assert.equal(send.getAttribute('data-mode'),'send');
   assert.equal(send.disabled,true);
   assert.equal(stopButton.hidden,false);
   assert.equal(stopButton.getAttribute('aria-label'),'停止当前回复');
@@ -2363,7 +2363,7 @@ test('the composer sends and stops from separate controls',async()=>{
   assert.equal(send.disabled,true);
   hooks.applyConversationEvent(chatEvent({generating:true,queue:running,revision:'2'}));
   message.value='加入队列';hooks.renderControls();
-  assert.equal(send.getAttribute('aria-label'),'发送');
+  assert.equal(send.getAttribute('data-mode'),'send');
   assert.equal(send.disabled,false);
   assert.equal(await hooks.invokeComposerAction(),true);
   assert.equal(actions.length,2);

@@ -39,6 +39,7 @@ from attachments import UploadStore, UploadError, MAX_FILE
 from delivery import DeliveryStore
 from frame_clock import FrameClock
 from remote_policy import RemotePolicy, PolicyError
+from structured import StructuredSource, AppServerError, AppServerUnavailable
 
 from app_paths import HERE, DATA
 from app_version import APP_VERSION
@@ -74,6 +75,7 @@ main{width:min(100%,480px);margin:clamp(0px,5vh,48px) auto;padding:clamp(24px,6v
 </main></body></html>"""
 
 PAIR_TTL_SECONDS = 60
+STRUCTURED = StructuredSource()
 
 
 def computer_name(data_dir: Path) -> str:
@@ -305,6 +307,9 @@ class MockBackend:
         self.draft = ""
         self.generating = False
         self.queued_messages: list[dict] = []
+        if os.environ.get('CR_MOCK_QUEUE') == '1':
+            self.generating = True
+            self.queued_messages = [{'id': 'q1', 'text': '排队中的消息'}]
         self.queue_paused = False
         self.navigation_expanded = True
         self.current_chat = 'main'
@@ -312,7 +317,36 @@ class MockBackend:
         self.option_menu = ''
         self.option_values = {'model': '示例模型 A', 'permission': '默认权限', 'effort': '标准'}
         self.option_revision = 0
+        self.prompt_done = False
         self.mock_attachments=[]
+        if os.environ.get('CR_MOCK_LONG') == '1':
+            for i in range(1, 25):
+                self.messages.append({'id': f'long-{i}', 'role': 'user' if i % 2 else 'assistant',
+                                      'text': f'第 {i} 条历史消息，用来测试长列表。'})
+        if os.environ.get('CR_MOCK_CODE') == '1':
+            self.messages.append({'id': 'mock-code', 'role': 'assistant', 'text': '',
+                                  'blocks': [{'kind': 'code',
+                                              'text': 'def hello():\n' + ''.join(
+                                                  f'    step_{i} = {i}\n' for i in range(1, 31)) + '    print("hi")\n'}]})
+
+        self.history_fixture = os.environ.get('CR_MOCK_HISTORY') == '1'
+        self.history_key = hashlib.sha256(b'mock-window-history').hexdigest()[:24]
+        self.history_total = 60
+        if self.history_fixture:
+            self.messages = []
+            self.tracker.choose(self._enumerate()[0])
+
+    def _history_messages(self, start: int, end: int) -> list[dict[str, Any]]:
+        return [{'id': f'h{i}', 'role': 'user' if i % 2 else 'assistant',
+                 'text': f'历史消息 {i}'} for i in range(start, end + 1)]
+
+    def older_conversation(self, key: str, before: int) -> dict[str, Any]:
+        if not self.history_fixture or self.current_chat != 'main' or key != self.history_key:
+            raise TargetError('当前对话没有可读取的历史。', 404)
+        start = max(1, before - 6)
+        rows = self._history_messages(start, before - 1)
+        return {'key': key, 'epoch': self.tracker.epoch, 'messages': rows,
+                **({'historyBefore': start} if start > 1 else {})}
 
     def attach_files(self, paths, conversation_key: str, epoch: int) -> dict:
         with self.lock:
@@ -335,6 +369,18 @@ class MockBackend:
         with self.lock:
             if self.mode != 'window' or not self.tracker.resolve(self._enumerate()):
                 raise TargetError('请先选择电脑窗口')
+            if os.environ.get('CR_MOCK_PROMPT') == '1' and not self.prompt_done:
+                return {'available': True, 'epoch': self.tracker.epoch, 'menu': False,
+                        'key': f'prompt-{self.tracker.epoch}-{self.option_revision}',
+                        'category': 'prompt', 'context': 'prompt:mock:1', 'identity': 'mock-prompt',
+                        'items': [
+                            {'id': 'allow-once', 'title': '允许一次', 'kind': 'prompt-step', 'enabled': True},
+                            {'id': 'deny', 'title': '拒绝', 'kind': 'prompt-step', 'enabled': True}],
+                        'prompt': {'title': '运行命令', 'text': 'python -m pytest tests',
+                                   'approval': True, 'truncated': False, 'kind': 'approval',
+                                   'actions': [
+                                       {'id': 'allow-once', 'label': '允许一次', 'style': 'primary', 'enabled': True},
+                                       {'id': 'deny', 'label': '拒绝', 'style': 'danger', 'enabled': True}]}}
             if self.option_menu:
                 titles = {'model': ['示例模型 A','示例模型 B'], 'permission': ['默认权限','仅查看'],
                           'effort': ['标准','高'], 'tools': ['搜索','添加插件']}[self.option_menu]
@@ -360,7 +406,8 @@ class MockBackend:
                      {'id':'new-global','kind':'new','title':'新聊天','project':'','projectTitle':''}]
             if self.navigation_expanded:
                 items += [{'id':name,'kind':'thread','title':title,'project':'demo','projectTitle':'演示项目',
-                           'selected':name==self.current_chat}
+                           'selected':name==self.current_chat,
+                           'pending': ('approval' if os.environ.get('CR_MOCK_PENDING') == '1' and name == 'other' else '')}
                           for name,title in self.CHAT_TITLES.items()]
             return {'available':True,'epoch':self.tracker.epoch,
                     'source':'mock-window','key':'nav-mock','items':items,'notice':''}
@@ -398,6 +445,15 @@ class MockBackend:
         with self.lock:
             if self.mode != "window" or not self.tracker.resolve(self._enumerate()):
                 raise TargetError("请先选择对话窗口")
+            if self.history_fixture and self.current_chat == 'main':
+                live = self._history_messages(self.history_total - 5, self.history_total) + [dict(m) for m in self.messages]
+                return {"available": True, "key": self.history_key, "title": '长历史验收',
+                        "messages": live, "epoch": self.tracker.epoch,
+                        "status": self.tracker.status, "mode": self.mode, "frozen": self.frozen_info_locked(),
+                        "composer": {"available": True, "hasDraft": bool(self.draft),
+                                     **({'options': self.composer_options()} if not self.option_menu else {})},
+                        "queued": [], "queue": self.queue(), "loadedOnly": False, "truncated": True,
+                        "generating": self.generating, "notice": "", "historyBefore": self.history_total - 5}
             return {"available": True, "key": f"mock-{self.tracker.epoch}", "title": self.CHAT_TITLES.get(self.current_chat,'新对话'),
                     "messages": [dict(m) for m in self.messages], "epoch": self.tracker.epoch,
                     "status": self.tracker.status, "mode": self.mode, "frozen": self.frozen_info_locked(),
@@ -562,6 +618,10 @@ class MockBackend:
                 snapshot=self.composer_options()
                 if command.get('optionsKey') != snapshot['key']:
                     raise TargetError('对话选项已变化，请刷新')
+                if str(command.get('optionsKey') or '').startswith('prompt-'):
+                    self.prompt_done = True
+                    self.option_revision += 1
+                    return {'options': self.composer_options()}
                 operation=command.get('operation')
                 if operation=='dismiss' and snapshot['menu']:
                     self.option_menu=''
@@ -1345,9 +1405,37 @@ class AgentState:
         return self.conversation_snapshot(self.backend.read_conversation())
 
     def conversation_snapshot(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        snapshot = self.merge_structured(snapshot)
         self.deliveries.observe(snapshot)
         revision = hashlib.sha256(json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:24]
         return {"ok": True, **snapshot, "revision": revision, 'instance': self.deliveries.instance}
+
+    def merge_structured(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        """Opt-in: read the matched Codex thread through the app-server.
+
+        The window still decides which conversation is open and keeps the send
+        path; this only replaces how messages are read. Enabled with
+        CR_STRUCTURED_MESSAGES=1 so a bad protocol day cannot take the phone down.
+        """
+        if os.environ.get('CR_STRUCTURED_MESSAGES') != '1':
+            return snapshot
+        thread_id = str(snapshot.get('threadId') or '')
+        if not thread_id or not STRUCTURED.available():
+            return snapshot
+        try:
+            structured = STRUCTURED.conversation(thread_id)
+        except (AppServerUnavailable, AppServerError):
+            return snapshot
+        if not structured or not structured.get('messages'):
+            return snapshot
+        merged = dict(snapshot)
+        merged['messages'] = structured['messages']
+        merged['source'] = 'app-server'
+        merged['structured'] = True
+        merged.pop('historyBefore', None)
+        if structured.get('truncated'):
+            merged['truncated'] = True
+        return merged
 
     def stream_conversation(self) -> tuple[float, dict[str, Any]]:
         self.require_public_window()
@@ -1587,6 +1675,7 @@ def make_handler(state: AgentState):
                     self.send_json({"ok": True, "name": "ChatGPT Remote",
                                     "version": VERSION, "mock": state.mock,
                                     "computerName": computer_name(state.computer_name_dir),
+                                    "structured": STRUCTURED.available(),
                                     "transport": state.transport_info()})
                 elif path == "/api/windows":
                     if self.authorized():
@@ -1602,6 +1691,80 @@ def make_handler(state: AgentState):
                 elif path == "/api/conversation":
                     if self.authorized():
                         self.send_json(state.conversation())
+                elif path == "/api/v2/capabilities":
+                    if self.authorized():
+                        self.send_json({"ok": True, "structured": STRUCTURED.available(),
+                                        "source": "codex-app-server"})
+                elif path == "/api/v2/threads":
+                    if self.authorized():
+                        if not STRUCTURED.available():
+                            self.reject("本机没有可用的 Codex app-server", 503, "structured_unavailable")
+                            return
+                        limit = parse_qs(urlsplit(self.path).query).get('limit', ['20'])[0]
+                        limit = max(1, min(int(limit), 50)) if limit.isdigit() else 20
+                        try:
+                            rows = STRUCTURED.threads(limit)
+                        except AppServerUnavailable as exc:
+                            self.reject(str(exc), 503, "structured_unavailable")
+                            return
+                        threads = [{"id": str(row.get("id") or ""),
+                                    "title": str(row.get("name") or ""),
+                                    "cwd": str(row.get("cwd") or ""),
+                                    "updatedAt": row.get("updatedAt")} for row in rows]
+                        self.send_json({"ok": True, "threads": threads})
+                elif path == "/api/v2/conversation":
+                    if self.authorized():
+                        if not STRUCTURED.available():
+                            self.reject("本机没有可用的 Codex app-server", 503, "structured_unavailable")
+                            return
+                        query = parse_qs(urlsplit(self.path).query)
+                        thread_id = query.get('threadId', [''])[0]
+                        before = query.get('before', [''])[0]
+                        for value in (thread_id, before):
+                            if len(value) > 64 or not all(c.isalnum() or c in '-_' for c in value):
+                                raise RemoteError('缺少或无效的 threadId', 400)
+                        if not thread_id:
+                            raise RemoteError('缺少或无效的 threadId', 400)
+                        try:
+                            snapshot = STRUCTURED.conversation(thread_id, before)
+                        except (AppServerUnavailable, AppServerError) as exc:
+                            self.reject(str(exc), 503, "structured_unavailable")
+                            return
+                        if not snapshot:
+                            self.reject('找不到这条结构化会话', 404)
+                            return
+                        self.send_json({"ok": True, **snapshot})
+                elif path == "/api/v2/resource":
+                    if self.authorized():
+                        if not STRUCTURED.available():
+                            self.reject("本机没有可用的 Codex app-server", 503, "structured_unavailable")
+                            return
+                        query = parse_qs(urlsplit(self.path).query)
+                        thread_id = query.get('threadId', [''])[0]
+                        item_id = query.get('itemId', [''])[0]
+                        index = query.get('index', ['0'])[0]
+                        for value in (thread_id, item_id):
+                            if not value or len(value) > 80 or not all(
+                                    c.isalnum() or c in '-_' for c in value):
+                                raise RemoteError('无效的图片引用', 400)
+                        if not index.isdigit() or len(index) > 3:
+                            raise RemoteError('无效的图片序号', 400)
+                        try:
+                            resolved = STRUCTURED.image(thread_id, item_id, int(index))
+                        except (AppServerUnavailable, AppServerError) as exc:
+                            self.reject(str(exc), 503, "structured_unavailable")
+                            return
+                        if not resolved:
+                            self.reject('图片不可用', 404)
+                            return
+                        file_path, content_type = resolved
+                        try:
+                            data = Path(file_path).read_bytes()
+                        except OSError:
+                            self.reject('图片不可用', 404)
+                            return
+                        self.send_bytes(data, content_type=content_type,
+                                        extra_headers={'Cache-Control': 'private, max-age=60'})
                 elif path == "/api/conversation/history":
                     if self.authorized():
                         state.require_public_window()
@@ -2105,7 +2268,7 @@ def main() -> None:
         print("公网入口有风险：不用时请关闭 Agent，或执行 tailscale funnel --https=8443 off")
     elif access_key:
         print("访问密钥已启用；请用带 ?k=... 的链接访问")
-    print(f"首次配对码: {state.pin}（15 分钟内使用，仅可配对一台新设备）")
+    print(f"首次配对码: {state.pin}（{PAIR_TTL_SECONDS} 秒内使用，仅可配对一台新设备）")
     print(f"已配对设备: {state.tokens.count()} 台（令牌保存在 data/paired_devices.json）")
     if args.watch_file:
         print(f"切换守卫: 监视 {', '.join(args.watch_file)}，变化后冻结 {args.freeze_seconds:g} 秒")
