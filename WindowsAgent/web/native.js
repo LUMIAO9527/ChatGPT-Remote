@@ -437,6 +437,8 @@
       const modelLocked=!!this.activeTurn||!this.connected;
       const modelButton=$('nativeModelButton');
       modelButton.disabled=modelLocked;
+      const settingsModel=$('nativeSettingsModel');
+      if(settingsModel)settingsModel.disabled=modelLocked;
       const focus=document.activeElement;
       $('nativeComposer').dataset.expanded=String(hasInput||focus===input||focus===modelButton);
       this.renderHeader();
@@ -619,22 +621,37 @@
         const section=node('section','m-effort'), heading=node('div','m-effort-heading');
         const selected=this.selectedEffort||model.defaultReasoningEffort;
         const index=Math.max(0,options.findIndex(option=>option.reasoningEffort===selected));
-        const label=node('strong','',effortLabel(options[index].reasoningEffort));
+        const label=node('strong');
         heading.append(node('span','','思考强度'),label);
+        const slider=node('div','m-effort-slider'), rail=node('div','m-effort-rail');
+        const fill=node('div','m-effort-fill'), stops=node('div','m-effort-stops');
+        const dots=options.map((_,position)=>{
+          const dot=node('i','m-effort-dot');
+          dot.style.left=(100*position/(options.length-1))+'%';
+          return dot;
+        });
+        stops.append(...dots);
+        rail.setAttribute('aria-hidden','true');
+        rail.append(fill,stops);
         const range=node('input','m-effort-range');
         range.type='range';range.min='0';range.max=String(options.length-1);range.step='1';range.value=String(index);
         range.setAttribute('aria-label','思考强度');
-        range.setAttribute('aria-valuetext',label.textContent);
-        range.style.setProperty('--m-range-progress',(index/(options.length-1)*100)+'%');
-        range.addEventListener('input',()=>{
-          const option=options[Number(range.value)];
-          this.selectedEffort=option.reasoningEffort;
-          label.textContent=effortLabel(option.reasoningEffort);
+        const paint=(step)=>{
+          label.textContent=effortLabel(options[step].reasoningEffort);
           range.setAttribute('aria-valuetext',label.textContent);
-          range.style.setProperty('--m-range-progress',(Number(range.value)/(options.length-1)*100)+'%');
+          rail.style.setProperty('--m-effort-progress',(100*step/(options.length-1))+'%');
+          rail.dataset.full=String(step===options.length-1);
+          dots.forEach((dot,position)=>dot.dataset.passed=String(position<=step));
+        };
+        paint(index);
+        range.addEventListener('input',()=>{
+          const step=Number(range.value);
+          this.selectedEffort=options[step].reasoningEffort;
+          paint(step);
           this.renderComposer();
         });
-        section.append(heading,range);
+        slider.append(rail,range);
+        section.append(heading,slider);
         group.append(section);
       }
       root.append(group);
@@ -659,6 +676,7 @@
     }
     settingsSheet(){const root=this.sheet('设置');
       const model=button('','m-config-row',()=>this.modelsSheet());
+      model.id='nativeSettingsModel';
       model.disabled=$('nativeModelButton').disabled;
       model.append(node('span','','模型设置'),node('span','m-config-value',$('nativeModelLabel').textContent),icon('chevronDown'));
       root.append(model,node('p','m-sheet-group','外观'));const themes=node('div','m-theme-options');[['system','跟随系统'],['light','浅色'],['dark','深色']].forEach(([value,label])=>{const option=button(label,'',()=>{this.setTheme(value);this.settingsSheet();});option.setAttribute('aria-pressed',String(this.theme===value));themes.append(option);});root.append(themes);
