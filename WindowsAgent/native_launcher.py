@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 SERVER = HERE / "native_server.py"
 CONFIG_KEYS = {
     "schemaVersion", "mode", "endpoint", "proxyBinary", "proxySocket", "dataDir", "bind", "port",
-    "nativeTokenFile", "publicUrl", "tlsCert", "tlsKey", "allowPrivateHttp",
+    "nativeTokenFile", "desktopHostStatus", "publicUrl", "tlsCert", "tlsKey", "allowPrivateHttp",
 }
 
 
@@ -94,7 +94,7 @@ def validate_config(value: Any, *, base_dir: Path) -> dict[str, Any]:
             raise ConfigError("Plain WebSocket endpoints must be loopback; use wss for remote endpoints")
         transport["endpoint"] = endpoint
     else:
-        if "nativeTokenFile" in value:
+        if "nativeTokenFile" in value or "desktopHostStatus" in value:
             raise ConfigError("nativeTokenFile is supported only with endpoint; the local proxy uses socket access")
         for field in ("proxyBinary", "proxySocket"):
             transport[field] = _path(value.get(field), field, base_dir)
@@ -126,7 +126,9 @@ def validate_config(value: Any, *, base_dir: Path) -> dict[str, Any]:
         "dataDir": _path(value.get("dataDir"), "dataDir", base_dir),
         "bind": bind, "port": port, "allowPrivateHttp": allow_private_http,
     }
-    for field in ("nativeTokenFile", "tlsCert", "tlsKey"):
+    if "desktopHostStatus" in value and (not has_endpoint or "nativeTokenFile" not in value):
+        raise ConfigError("desktopHostStatus requires an authenticated local endpoint")
+    for field in ("nativeTokenFile", "desktopHostStatus", "tlsCert", "tlsKey"):
         if field in value:
             config[field] = _path(value[field], field, base_dir)
     if "publicUrl" in value:
@@ -164,6 +166,7 @@ def server_command(config: dict[str, Any], action: str, *, follow_account: bool 
                             "--proxy-socket", config["proxySocket"]])
         command.extend(["--bind", config["bind"], "--port", str(config["port"])])
         for field, flag in (("nativeTokenFile", "--native-token-file"),
+                            ("desktopHostStatus", "--desktop-host-status"),
                             ("publicUrl", "--public-url"), ("tlsCert", "--tls-cert"),
                             ("tlsKey", "--tls-key")):
             if field in config:

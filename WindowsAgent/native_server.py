@@ -119,7 +119,14 @@ def create_runtime(args):
             if token_file.is_symlink() or token_file.stat().st_size > 65536:
                 raise ValueError('invalid_native_token_file')
             bearer = token_file.read_text(encoding='utf-8').strip()
-        return NativeClient(endpoint=args.endpoint, bearer_token=bearer)
+        verify_listener = None
+        if args.desktop_host_status:
+            if os.name != 'nt' or not args.endpoint.startswith('ws://127.0.0.1:') or not bearer:
+                raise ValueError('desktop_host_requires_authenticated_loopback')
+            from native_desktop_host import listener_verified
+            status = Path(args.desktop_host_status)
+            verify_listener = lambda: listener_verified(status, args.endpoint)
+        return NativeClient(endpoint=args.endpoint, bearer_token=bearer, verify_listener=verify_listener)
     if not args.proxy_binary or not args.proxy_socket or args.native_token_file:
         raise ValueError('provide_endpoint_or_proxy_binary_and_socket')
     binary = Path(args.proxy_binary).expanduser()
@@ -163,6 +170,7 @@ async def serve(args):
         management = token_file.read_text(encoding='utf-8').strip()
         native = create_runtime(args)
         store = Store(directory / 'native.sqlite3')
+        store.clear_tickets()
         bridge = Bridge(native, store, host_id=args.host_id)
         runner = site = None
         state_file, wrote_state = directory / 'server.json', False
@@ -255,6 +263,7 @@ def main(argv=None):
     source.add_argument('--proxy-binary')
     start.add_argument('--proxy-socket')
     start.add_argument('--native-token-file')
+    start.add_argument('--desktop-host-status')
     start.add_argument('--data-dir', required=True)
     start.add_argument('--host-id', default='local')
     start.add_argument('--bind', default='127.0.0.1')
@@ -270,8 +279,11 @@ def main(argv=None):
     status = commands.add_parser('status')
     status.add_argument('--data-dir', required=True)
     args = parser.parse_args(argv)
-    if args.action == 'serve' and args.endpoint and args.proxy_socket:
-        parser.error('--proxy-socket cannot accompany --endpoint')
+    if args.action == 'serve':
+        if args.endpoint and args.proxy_socket:
+            parser.error('--proxy-socket cannot accompany --endpoint')
+        if args.desktop_host_status and not args.endpoint:
+            parser.error('--desktop-host-status requires --endpoint')
     try:
         return asyncio.run(serve(args) if args.action == 'serve' else manage(args)) or 0
     except KeyboardInterrupt:

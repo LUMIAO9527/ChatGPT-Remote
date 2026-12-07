@@ -390,6 +390,7 @@
       };run();return ready;
     }
     onEvent(event,context,view){if(!this.same(context)||view!==this.view||event.accountScope&&event.accountScope!==context.scope||event.threadId&&event.threadId!==this.thread?.id)return;
+      if(event.type==='device_revoked'){this.resetContext();this.showPair(explain({code:'pairing_required'}));return;}
       if(['account_changed','account_unavailable'].includes(event.type)){this.draftSave();this.resetContext();this.renderConnection();this.banner('电脑账号已变化，正在重新载入。');this.connect();return;}
       if(event.type==='runtime_disconnected'){this.disconnectStream();this.offline('电脑连接暂时中断，正在恢复。');return;}
       if(event.type==='resync_required'){this.cursor='';this.resync();return;}

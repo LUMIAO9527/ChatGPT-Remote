@@ -68,7 +68,8 @@ if ($Action -eq 'start') {
     $utf8 = [Text.UTF8Encoding]::new($false)
     $hostSettings = [ordered]@{schemaVersion=1;realCodexBinary=$runtime;port=$RuntimePort}
     $bridgeSettings = [ordered]@{schemaVersion=1;mode='existing-runtime';endpoint="ws://127.0.0.1:$RuntimePort";
-        nativeTokenFile=$capabilityFile;dataDir=(Join-Path $profileRoot 'bridge');bind='127.0.0.1';port=$BridgePort}
+        nativeTokenFile=$capabilityFile;desktopHostStatus=(Join-Path $profileRoot 'desktop-listener.json');
+        dataDir=(Join-Path $profileRoot 'bridge');bind='127.0.0.1';port=$BridgePort}
     if ($PublicUrl) { $bridgeSettings.publicUrl = $PublicUrl }
     if ((Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
             Where-Object LocalPort -in $RuntimePort, $BridgePort)) {

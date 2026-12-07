@@ -21,8 +21,8 @@ foreach ($entry in $environment.GetEnumerator()) {
 try {
     $version = (& $PythonPath -B -c 'import sys; sys.path.insert(0,sys.argv[1]); from app_version import APP_VERSION; print(APP_VERSION)' $agent).Trim()
     if ($LASTEXITCODE -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Could not read the project version.' }
-    $archive = Join-Path $output "ChatGPTRemote-Native-$version-Windows-x64-Preview.zip"
-    if (Test-Path -LiteralPath $archive) { throw 'Choose an output directory without an existing preview archive.' }
+    $archive = Join-Path $output "ChatGPTRemote-Native-$version-Windows-x64.zip"
+    if (Test-Path -LiteralPath $archive) { throw 'Choose an output directory without an existing archive.' }
 
     $packageName = 'ChatGPTRemote.Native'
     $dist = Join-Path $batch 'dist'
@@ -41,6 +41,7 @@ try {
     $package = Join-Path $dist $packageName
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-NativeRemote.ps1') -Destination $package
     Copy-Item -LiteralPath (Join-Path $project 'THIRD_PARTY_NOTICES.md') -Destination $package
+    Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination $package
     Copy-Item -LiteralPath (Join-Path $project 'docs\WINDOWS-NATIVE-PREVIEW.md') -Destination $package
     $reported = (& (Join-Path $package "$packageName.exe") --version).Trim()
     if ($LASTEXITCODE -or $reported -ne $version) { throw 'The packaged launcher version check failed.' }

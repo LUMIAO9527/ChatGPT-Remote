@@ -67,7 +67,7 @@ class NativeClient:
                  env: dict[str, str] | None = None, endpoint: str | None = None,
                  proxy_command: list[str] | None = None,
                  bearer_token: str | None = None, cwd: str | None = None,
-                 write_timeout: float = 30):
+                 write_timeout: float = 30, verify_listener: Callable[[], bool] | None = None):
         if sum(map(bool, (command, endpoint, proxy_command))) != 1:
             raise ValueError('Select exactly one of command, endpoint, or proxy_command')
         if not math.isfinite(write_timeout) or write_timeout <= 0:
@@ -94,8 +94,11 @@ class NativeClient:
         self.command, self.env, self.endpoint = command, env, endpoint
         self.proxy_command = proxy_command
         self.bearer_token, self.cwd = bearer_token, cwd
+        self.verify_listener = verify_listener
         self.write_timeout = write_timeout
         self.attachment_mode = 'managed-runtime' if command else 'existing-runtime'
+        if verify_listener:
+            self.attachment_mode = 'desktop-owned-runtime'
         self.connected = False
         self.generation = 0
         self.initialize_result: dict[str, Any] = {}
@@ -121,6 +124,8 @@ class NativeClient:
         async with self._connect_lock:
             if self.connected:
                 return
+            if self.verify_listener and not self.verify_listener():
+                raise RuntimeDisconnected('desktop_listener_unavailable')
             await self._cleanup_transport()
             self._closing = False
             self.generation += 1

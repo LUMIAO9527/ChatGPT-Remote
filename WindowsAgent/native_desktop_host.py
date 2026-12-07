@@ -15,6 +15,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 
 import aiohttp
 
@@ -80,16 +81,19 @@ def load_host(path: Path) -> tuple[Path, str, str]:
     try:
         config = json.loads(path.read_text(encoding="utf-8-sig"))
         keys = {"schemaVersion", "realCodexBinary", "port"}
-        if not isinstance(config, dict) or set(config) != keys or type(config["schemaVersion"]) is not int:
+        if (not isinstance(config, dict) or not keys <= config.keys() or
+                set(config) - keys - {'codexHome'} or type(config['schemaVersion']) is not int):
             raise ValueError()
         if config["schemaVersion"] != 1 or type(config["port"]) is not int or not 1024 <= config["port"] <= 65535:
             raise ValueError()
         binary = Path(config["realCodexBinary"])
         own_exe = Path(sys.executable).resolve()
         actual_home = os.environ.get("CODEX_HOME")
+        configured_home = Path(config.get('codexHome', directory / 'home'))
         if (not binary.is_absolute() or binary.name.casefold() != "codex.exe" or
                 not binary.is_file() or binary.resolve() == own_exe or
-                not actual_home or Path(actual_home).resolve() != directory / "home"):
+                not configured_home.is_absolute() or not actual_home or
+                Path(actual_home).resolve() != configured_home.resolve()):
             raise ValueError()
         token = (directory / "runtime-capability").read_text(encoding="ascii").strip()
         if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
@@ -217,7 +221,26 @@ async def wait_for_runtime(child: asyncio.subprocess.Process, endpoint: str) -> 
     raise WrapperError("desktop_app_server_start_failed")
 
 
-async def run_host(binary: Path, arguments: list[str], endpoint: str, token: str) -> None:
+def listener_verified(path: Path, endpoint: str) -> bool:
+    try:
+        proof = json.loads(path.read_text(encoding='utf-8'))
+        return (proof['endpoint'] == endpoint and type(proof['pid']) is int and
+                owns_listener(proof['pid'], int(endpoint.rpartition(':')[2])))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def publish_listener(path: Path, pid: int, endpoint: str) -> None:
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as stream:
+        pending = Path(stream.name)
+        json.dump({'pid': pid, 'endpoint': endpoint}, stream)
+    try:
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+async def run_host(binary: Path, arguments: list[str], endpoint: str, token: str, status: Path) -> None:
     port = int(endpoint.rpartition(":")[2])
     try:
         with socket.socket() as probe:
@@ -232,6 +255,7 @@ async def run_host(binary: Path, arguments: list[str], endpoint: str, token: str
     try:
         with runtime_job(child.pid):
             await wait_for_runtime(child, endpoint)
+            publish_listener(status, child.pid, endpoint)
             await relay({"endpoint": endpoint}, bearer_token=token)
     finally:
         if child.returncode is None:
@@ -260,7 +284,7 @@ def main() -> int:
         if kind == "setup":
             with system_dll_search():
                 return subprocess.call([str(binary), *arguments], env=child_environment(binary))
-        asyncio.run(run_host(binary, arguments, endpoint, token))
+        asyncio.run(run_host(binary, arguments, endpoint, token, Path(path).resolve().with_name('desktop-listener.json')))
         return 0
     except WrapperError as error:
         diagnostic(str(error))

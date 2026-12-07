@@ -2,13 +2,13 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="WindowsAgent/assets/rm-mark-dark.svg"><img src="WindowsAgent/assets/rm-mark-light.svg" width="64" alt="ChatGPT Remote"></picture>
 
-通过手机浏览器连接电脑上的 ChatGPT，继续查看对话、发送消息和操作窗口。电脑端提供 **ChatGPT Remote 本地插件**，本机服务负责手机连接。
+通过手机浏览器连接电脑上的 ChatGPT。2.5.0 为独立版最后一次更新。后续从 ChatGPTnx 首页打开「远程连接」，启用后通过 NX 启动 ChatGPT 并重新配对。
 
-## Windows 原生试用版
+## Windows 原生连接
 
 官方 ChatGPT 桌面通过启动适配器运行 Codex app-server，浏览器经 HTTP/SSE 连接同一个运行时。默认入口为 8766。在独立 Windows 桌面配置上已验证当前账号的模型、历史、增量、停止、并发会话和审批恢复。
 
-- [试用包安装、配对和更新](docs/WINDOWS-NATIVE-PREVIEW.md)
+- [原生连接包安装、配对和更新](docs/WINDOWS-NATIVE-PREVIEW.md)
 
 - [Windows 诊断与原生启动](docs/WINDOWS-NATIVE-DIAGNOSTICS.md)
 - [2026-12-07 本机连接验收](docs/WINDOWS-VALIDATION-2026-12-07.md)
@@ -25,7 +25,7 @@ python tools/build_review.py --native-only --output ChatGPT-Remote-Native-Previe
 
 ## 本地插件版
 
-当前插件版本为 **2.4.2**。[版本记录](CHANGELOG.md)
+最后一版独立插件为 **2.5.0**。[版本记录](CHANGELOG.md)
 
 [浮层预览](Remote-UI.html)和插件共用同一套界面。260×156 的并排面板左侧放二维码和配对码，右侧放设备卡片。滚轮和拖动都可横向浏览，列表边缘按剩余内容渐隐。点设备名称原位改名，点两次垃圾桶确认移除。
 
@@ -57,7 +57,7 @@ codex plugin add chatgpt-remote@chatgpt-remote-local
 
 公开下载版本以 [GitHub Releases](https://github.com/LUMIAO9527/ChatGPT-Remote/releases/latest) 为准。
 
-公开发布版本 **2.4.2**。设置、项目面板覆盖输入区，短状态与回答、草稿入口在输入框上方横向排列，复杂提醒在顶栏下方。网页按会话保存文字与待发送附件，发送绑定原生输入框并回读确认。过程中的工具操作默认折叠为实际操作摘要，正常说明按顺序显示。[下载安装包](https://github.com/LUMIAO9527/ChatGPT-Remote/releases/latest)
+独立版最终版本为 **2.5.0**。独立桌面程序继续提供原有配对入口。设置、项目面板覆盖输入区，短状态与回答、草稿入口在输入框上方横向排列，复杂提醒在顶栏下方。网页按会话保存文字与待发送附件，发送绑定原生输入框并回读确认。过程中的工具操作默认折叠为实际操作摘要，正常说明按顺序显示。[下载安装包](https://github.com/LUMIAO9527/ChatGPT-Remote/releases/latest)
 
 电脑托盘面板采用墨白视觉与 C 字环标志：顶部两行状态带（连接地址、当前窗口），中部二维码与 60 秒配对码，底部设备区按数量分档——0 台一整块圆角虚框、1 台通栏主卡、2 台上下通栏、3–4 台四宫格、5 台以上保持尺寸整页滚动。服务状态胶囊显示运行中、已停止、启动中、启动失败、重连中或已暂停，二维码区随状态变为启动或重连主操作。短提示统一沉底，更新页时自动浮在底部功能区上方；面板保持 312×458、16px 外圆角。
 

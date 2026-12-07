@@ -187,6 +187,25 @@ class NativeProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await paired.json())['followAccount'])
         self.assertEqual((await self.client.post('/v1/pair', json={'ticket': ticket})).status, 403)
 
+    async def test_management_can_rotate_and_revoke_without_disclosing_tokens(self):
+        headers = {'X-Management-Token': self.management}
+        self.assertEqual((await self.client.get('/v1/manage')).status, 403)
+        self.assertEqual((await self.client.get('/v1/manage', headers={**headers, 'Host': 'not-local.invalid'})).status, 403)
+        one = await (await self.client.post('/v1/pair', json={'action': 'ticket'}, headers=headers)).json()
+        two = await (await self.client.post('/v1/pair', json={'action': 'ticket', 'followAccount': True}, headers=headers)).json()
+        self.assertEqual((await self.client.post('/v1/pair', json={'ticket': one['ticket']})).status, 403)
+        paired = await (await self.client.post('/v1/pair', json={'ticket': two['ticket']})).json()
+        renamed = await self.client.post('/v1/manage', json={'action': 'rename', 'name': 'Tablet QA',
+                                       'deviceId': paired['deviceId']}, headers=headers)
+        managed = await renamed.json()
+        self.assertFalse(managed['ticketPending'])
+        row = next(device for device in managed['devices'] if device['id'] == paired['deviceId'])
+        self.assertEqual(row, {'id': paired['deviceId'], 'name': 'Tablet QA', 'available': True, 'followAccount': True})
+        removed = await self.client.post('/v1/manage', json={'action': 'revoke', 'deviceId': paired['deviceId']}, headers=headers)
+        self.assertEqual(removed.status, 200)
+        restricted = await self.client.get('/v1/hosts', headers={'Authorization': 'Bearer '+paired['token']})
+        self.assertEqual(restricted.status, 401)
+
     async def test_pairing_waits_for_known_identity_without_consuming_ticket(self):
         ticket = self.bridge.issue_ticket()['ticket']
         self.runtime.connected = False

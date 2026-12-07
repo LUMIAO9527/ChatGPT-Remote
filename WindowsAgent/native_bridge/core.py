@@ -30,6 +30,7 @@ class DispatchRejected(BridgeError):
 class Subscription:
     scope: str
     threads: set[str]
+    device_id: str
     queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=128))
     closed: bool = False
 
@@ -147,7 +148,12 @@ class Bridge:
             raise BridgeError(401, 'pairing_required')
         return device
 
+    def _require_device(self, device_id: str):
+        if not self.store.has_device(device_id):
+            raise BridgeError(401, 'pairing_required')
+
     def _guard(self, device, scope: str, host_id: str | None = None):
+        self._require_device(device['id'])
         if host_id is not None and host_id != self.host_id:
             raise BridgeError(404, 'host_not_found')
         if self.frozen or not self.runtime.connected or self.generation != self.runtime.generation:
@@ -162,9 +168,11 @@ class Bridge:
         if self.frozen or not self.runtime.connected or stamp != (self.scope, self.runtime.generation, self.revision):
             raise BridgeError(409, 'account_or_runtime_changed')
 
-    def _before_send(self, stamp, request_id=None, approval=None):
+    def _before_send(self, stamp, request_id=None, approval=None, *, device_id=None):
         try:
             self._same(stamp)
+            if device_id is not None:
+                self._require_device(device_id)
             if approval is not None and self.approvals.get(request_id) is not approval:
                 raise BridgeError(409, 'approval_expired')
         except BridgeError as exc:
@@ -198,9 +206,28 @@ class Bridge:
         if not isinstance(ticket, str) or not 10 <= len(ticket) <= 256 or not isinstance(name, str) or len(name) > 100:
             raise BridgeError(400, 'invalid_pairing')
         try:
-            return self.store.pair(ticket, name)
+            return self.store.pair(ticket, name.strip() or 'Phone', self.owner)
         except ValueError:
             raise BridgeError(403, 'invalid_or_expired_ticket') from None
+
+    def device_state(self):
+        return {'devices': self.store.devices(self.owner), 'ticketPending': self.store.ticket_pending(self.owner),
+                'accountReady': bool(self.runtime.connected and not self.frozen and self.generation == self.runtime.generation)}
+
+    def rename_device(self, ident, name):
+        if not isinstance(ident, str) or not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+            raise BridgeError(400, 'invalid_device_name')
+        if not self.store.rename_device(ident, name.strip()):
+            raise BridgeError(404, 'device_not_found')
+
+    def revoke_device(self, ident):
+        if not isinstance(ident, str):
+            raise BridgeError(400, 'invalid_device')
+        if not self.store.revoke_device(ident):
+            raise BridgeError(404, 'device_not_found')
+        for sub in list(self.subscriptions):
+            if sub.device_id == ident:
+                self._finish_subscription(sub, 'device_revoked')
 
     async def _request(self, method, params, *, stamp=None):
         try:
@@ -377,7 +404,7 @@ class Bridge:
             backlog = self.store.replay(scope, set(threads), start)
         except ValueError as exc:
             raise BridgeError(409, str(exc)) from None
-        sub = Subscription(scope, set(threads))
+        sub = Subscription(scope, set(threads), device['id'])
         self.subscriptions.add(sub)
         return sub, backlog, f'{scope}:{latest}'
 
@@ -572,6 +599,7 @@ class Bridge:
         if operation != 'thread.create':
             await self.authorize_thread(device, scope, thread)
         self._same(stamp)
+        self._require_device(device['id'])
         approval = None
         if operation == 'approval.respond':
             approval = self.approvals.get(params.get('requestId'))
@@ -599,19 +627,20 @@ class Bridge:
                 claimed = True
                 self._same(stamp)
                 await self.runtime.respond(approval['nativeId'], {'decision': params['decision']},
-                                           before_send=lambda: self._before_send(stamp, params['requestId'], approval))
+                                           before_send=lambda: self._before_send(stamp, params['requestId'], approval,
+                                                                                 device_id=device['id']))
                 state, result = 'response_written', {'requestId': params['requestId'], 'responseWritten': True,
                                                'upstreamAcknowledged': False}
                 self.store.finish_approval(scope, params['requestId'], 'response_written')
             else:
                 if operation == 'turn.start' and self.fresh_created.get(thread) != stamp:
                     await self.runtime.request('thread/resume', {'threadId': thread},
-                                               before_send=lambda: self._before_send(stamp))
+                                               before_send=lambda: self._before_send(stamp, device_id=device['id']))
                     self._same(stamp)
                 method = {'thread.create': 'thread/start', 'turn.start': 'turn/start',
                           'turn.steer': 'turn/steer', 'turn.interrupt': 'turn/interrupt'}[operation]
                 result = await self.runtime.request(method, params,
-                                                    before_send=lambda: self._before_send(stamp))
+                                                    before_send=lambda: self._before_send(stamp, device_id=device['id']))
                 self._same(stamp)
                 if operation in ('turn.start', 'turn.steer') and isinstance(result, dict):
                     result = {**result, 'clientUserMessageId': params['clientUserMessageId']}

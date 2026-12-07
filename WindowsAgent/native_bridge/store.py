@@ -72,15 +72,23 @@ class Store:
     def issue_ticket(self, owner: str, follow_account: bool, lifetime: int = 120):
         ticket = secrets.token_urlsafe(32)
         with self.db:
-            self.db.execute('DELETE FROM tickets WHERE expires<?', (time.time(),))
+            self.db.execute('DELETE FROM tickets')
             self.db.execute('INSERT INTO tickets VALUES (?,?,?,?)',
                             (digest(ticket), owner, int(follow_account), time.time() + lifetime))
         return ticket
 
-    def pair(self, ticket: str, name: str):
+    def clear_tickets(self):
+        with self.db:
+            self.db.execute('DELETE FROM tickets')
+
+    def ticket_pending(self, owner: str | None):
+        return self.db.execute('SELECT 1 FROM tickets WHERE owner=? AND expires>?',
+                               (owner, time.time())).fetchone() is not None
+
+    def pair(self, ticket: str, name: str, owner: str):
         with self.db:
             row = self.db.execute('SELECT * FROM tickets WHERE ticket=?', (digest(ticket),)).fetchone()
-            if not row or row['expires'] < time.time():
+            if not row or row['owner'] != owner or row['expires'] < time.time():
                 raise ValueError('invalid_ticket')
             self.db.execute('DELETE FROM tickets WHERE ticket=?', (digest(ticket),))
             token, device = secrets.token_urlsafe(40), secrets.token_hex(16)
@@ -91,6 +99,22 @@ class Store:
     def device(self, token: str):
         row = self.db.execute('SELECT * FROM devices WHERE token=?', (digest(token),)).fetchone()
         return dict(row) if row else None
+
+    def devices(self, owner: str | None):
+        rows = self.db.execute('SELECT id,name,owner,follow_account FROM devices ORDER BY rowid')
+        return [{'id': row['id'], 'name': row['name'], 'followAccount': bool(row['follow_account']),
+                 'available': bool(row['follow_account'] or (owner and row['owner'] == owner))} for row in rows]
+
+    def has_device(self, ident: str):
+        return self.db.execute('SELECT 1 FROM devices WHERE id=?', (ident,)).fetchone() is not None
+
+    def rename_device(self, ident: str, name: str):
+        with self.db:
+            return self.db.execute('UPDATE devices SET name=? WHERE id=?', (name, ident)).rowcount == 1
+
+    def revoke_device(self, ident: str):
+        with self.db:
+            return self.db.execute('DELETE FROM devices WHERE id=?', (ident,)).rowcount == 1
 
     def command(self, device: str, scope: str, ident: str):
         row = self.db.execute('SELECT * FROM commands WHERE device=? AND scope=? AND id=?',

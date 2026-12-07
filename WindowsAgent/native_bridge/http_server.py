@@ -61,22 +61,43 @@ def make_app(bridge: Bridge, management_token: str, *, public_origin: str | None
     async def health(request):
         return web.json_response({'ok': True, 'service': 'desktop-bridge', 'protocol': 1,
                                   'connected': bridge.runtime.connected and not bridge.frozen,
-                                  'backend': 'native', 'independentThreads': True,
+                                  'backend': 'native', 'hostId': bridge.host_id, 'independentThreads': True,
                                   'sharedDesktopVerified': False, 'connectionError': bridge.connection_error})
 
     async def hosts(request):
         return web.json_response({'ok': True, 'hosts': bridge.hosts(device(request))})
 
+    def require_management(request):
+        try:
+            remote = ipaddress.ip_address(request.remote or '')
+            host = ipaddress.ip_address(request.url.host) if request.url.host != 'localhost' else remote
+            local = remote.is_loopback and host.is_loopback
+        except ValueError:
+            local = False
+        supplied = request.headers.get('X-Management-Token', '')
+        if not local or not secrets.compare_digest(supplied, management_token):
+            raise BridgeError(403, 'local_management_required')
+
+    async def manage(request):
+        require_management(request)
+        if request.method == 'GET':
+            return web.json_response({'ok': True, **bridge.device_state()})
+        value = await body(request)
+        action = value.get('action')
+        if action == 'cancelTicket' and set(value) == {'action'}:
+            bridge.store.clear_tickets()
+        elif action == 'rename' and set(value) == {'action', 'deviceId', 'name'}:
+            bridge.rename_device(value['deviceId'], value['name'])
+        elif action == 'revoke' and set(value) == {'action', 'deviceId'}:
+            bridge.revoke_device(value['deviceId'])
+        else:
+            raise BridgeError(400, 'invalid_management_request')
+        return web.json_response({'ok': True, **bridge.device_state()})
+
     async def pair(request):
         value = await body(request)
         if value.get('action') == 'ticket':
-            try:
-                local = ipaddress.ip_address(request.remote or '').is_loopback
-            except ValueError:
-                local = False
-            supplied = request.headers.get('X-Management-Token', '')
-            if not local or not secrets.compare_digest(supplied, management_token):
-                raise BridgeError(403, 'local_management_required')
+            require_management(request)
             if set(value) - {'action', 'followAccount'}:
                 raise BridgeError(400, 'invalid_ticket_request')
             result = bridge.issue_ticket(value.get('followAccount', False))
@@ -173,6 +194,7 @@ def make_app(bridge: Bridge, management_token: str, *, public_origin: str | None
         return response
 
     app.add_routes([web.get('/v1/health', health), web.post('/v1/pair', pair),
+                    web.get('/v1/manage', manage), web.post('/v1/manage', manage),
                     web.get('/v1/hosts', hosts), web.get('/v1/threads', threads),
                     web.get('/v1/models', models),
                     web.get('/v1/threads/{thread}', thread), web.get('/v1/events', events),
