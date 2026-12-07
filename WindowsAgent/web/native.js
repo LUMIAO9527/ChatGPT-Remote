@@ -94,7 +94,8 @@
     return '';
   }
   function threadTitle(thread) {return text(thread?.name||thread?.title||thread?.preview).replace(/\s+/g,' ').trim().slice(0,70)||'新对话';}
-  function effortLabel(value){return {none:'关闭',minimal:'最轻',low:'轻度',medium:'标准',high:'深入',xhigh:'更深入',max:'最大',auto:'自动'}[value]||value;}
+  const DESKTOP_EFFORT_LABELS = {none:'无',minimal:'极低',low:'轻度',medium:'中',high:'高',xhigh:'极高',max:'Max',ultra:'Ultra',auto:'自动'};
+  function effortLabel(value){return Object.hasOwn(DESKTOP_EFFORT_LABELS,value)?DESKTOP_EFFORT_LABELS[value]:value;}
   function toolSummary(item){const active=isActiveStatus(item.status)||item.streaming,failed=item.status==='failed',completed=item.status==='completed';const detail=text(item.command)||text(item.changes?.[0]?.path)||text(item.tool)||text(item.query);const labels={reasoning:active?'正在思考':'思考过程',commandExecution:failed?'命令未完成':active?'正在运行':completed?'已运行':'运行命令',fileChange:failed?'文件更新未完成':active?'正在编辑':completed?'已编辑':'更新文件',mcpToolCall:active?'正在调用工具':'调用工具',webSearch:active?'正在搜索':'搜索资料',dynamicToolCall:active?'正在使用工具':'使用工具'};return (labels[item.type]||'执行过程')+(detail?' '+detail:'');}
   function uniqueId() {if(globalThis.crypto?.randomUUID)return crypto.randomUUID();const a=new Uint8Array(16);if(globalThis.crypto?.getRandomValues)crypto.getRandomValues(a);else throw new Error('secure_random_unavailable');return Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');}
   function isActiveStatus(status) {const value=typeof status==='string'?status:status?.type;return ['active','inProgress','running'].includes(value);}
@@ -717,7 +718,7 @@
     }
     approval(){this.emit('approval_requested',{requestId:'preview-approval',method:'item/commandExecution/requestApproval',request:{command:'npm test',turnId:'preview-turn'},decisions:['accept','decline']});}
   }
-  const exported={NativeApp,SSEDecoder,ApiError,renderMarkdown,inlineMarkdown,safeLink,itemText,threadTitle,isActiveStatus,PreviewAPI};
+  const exported={NativeApp,SSEDecoder,ApiError,renderMarkdown,inlineMarkdown,safeLink,itemText,threadTitle,effortLabel,isActiveStatus,PreviewAPI};
   if(typeof module!=='undefined'&&module.exports)module.exports=exported;
   if(typeof window!=='undefined'){window.NativeRemote=exported;const start=()=>{if(!$('nativeApp'))return;const app=new NativeApp();window.nativeRemoteApp=app;app.boot().catch(()=>app.showPair('暂时无法连接，请重新打开电脑上的配对链接。'));};if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();}}
 })();

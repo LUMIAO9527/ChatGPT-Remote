@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 
 const require=createRequire(import.meta.url);
-const {NativeApp,SSEDecoder,renderMarkdown,safeLink,itemText,threadTitle,PreviewAPI}=require('../web/native.js');
+const {NativeApp,SSEDecoder,renderMarkdown,safeLink,itemText,threadTitle,effortLabel,PreviewAPI}=require('../web/native.js');
 
 test('SSE decoder retains fragmented data and separate message identities',()=>{
   const parser=new SSEDecoder();
@@ -95,15 +95,23 @@ test('Steer ACK accepts turnId but an older message in that turn cannot clear th
   app.applyReceipt(pending,receipt);await Promise.resolve();assert.equal(app.pending.has('thread-a'),false);
 });
 
+test('Reasoning effort labels match the Chinese desktop model picker',()=>{
+  const levels=['low','medium','high','xhigh','max','ultra'];
+  assert.deepEqual(levels.map(effortLabel),['轻度','中','高','极高','Max','Ultra']);
+  assert.equal(effortLabel('minimal'),'极低');
+  assert.equal(effortLabel('none'),'无');
+  assert.equal(effortLabel('future-effort'),'future-effort');
+});
+
 test('Only a catalog-advertised effort is sent, and only on a new turn',async()=>{
   const saved=globalThis.document,input={value:'hello'},calls=[],app=Object.create(NativeApp.prototype);
   globalThis.document={getElementById:()=>input};
-  try{Object.assign(app,{connected:true,streamReady:true,thread:{id:'thread-a'},view:1,selectedModel:'native-model',selectedEffort:'native-effort',models:[{model:'native-model',supportedReasoningEfforts:[{reasoningEffort:'native-effort',description:'Native option'}]}],pending:new Map()});
+  try{Object.assign(app,{connected:true,streamReady:true,thread:{id:'thread-a'},view:1,selectedModel:'native-model',selectedEffort:'max',models:[{model:'native-model',supportedReasoningEfforts:[{reasoningEffort:'max',description:'Native option'}]}],pending:new Map()});
     app.context=()=>({hostId:'host-a',scope:'scope-a',epoch:1});app.same=()=>true;
     for(const method of ['savePending','draftSave','resizeComposer','renderMessages'])app[method]=()=>{};
     app.command=async(operation,payload)=>{calls.push({operation,payload});return {state:'acknowledged'};};
     app.applyReceipt=pending=>{pending.state='acknowledged';app.pending.delete(pending.threadId);};
-    await app.send();assert.equal(calls[0].payload.effort,'native-effort');
+    await app.send();assert.equal(calls[0].payload.effort,'max');
     input.value='follow-up';app.activeTurn='turn-a';await app.send();assert.equal(calls[1].operation,'turn.steer');assert.equal('effort' in calls[1].payload,false);
     input.value='another turn';app.activeTurn=null;app.selectedEffort='unsupported';await app.send();assert.equal('effort' in calls[2].payload,false);
   }finally{globalThis.document=saved;}
