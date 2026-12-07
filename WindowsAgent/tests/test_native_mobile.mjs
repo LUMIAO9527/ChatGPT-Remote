@@ -45,14 +45,16 @@ test('Markdown escapes model HTML and code copy preserves exact code text',()=>{
   try{const root=document.createElement('div'),copies=[];
     renderMarkdown(root,'<img src=x onerror=alert(1)>\n\n```js\nconst x = "你好";\n  run(x);\n```',value=>copies.push(value));
     assert.equal(root.children[0].tagName,'P');assert.match(root.children[0].textContent,/<img src=x/);
-    const code=root.children[1];assert.equal(code.className,'m-code');
-    code.children[0].children[1].events.click();assert.equal(copies[0],'const x = "你好";\n  run(x);');
+    const code=root.children[1];assert.equal(code.className,'m-chat-card m-code');
+    const copy=code.children[2].children[0];
+    assert.equal(copy.attributes['aria-label'],'复制代码');
+    copy.events.click();assert.equal(copies[0],'const x = "你好";\n  run(x);');
     assert.equal(code.children[1].children[0].textContent,copies[0]);
     renderMarkdown(root,'```js\nnpm test\n```',value=>copies.push(value));
-    const compact=root.children[0];
-    assert.equal(compact.className,'m-code m-code-single');
-    assert.equal(compact.children[0].attributes['aria-label'],'js 代码');
-    compact.children[1].events.click();assert.equal(copies[1],'npm test');
+    const singleLine=root.children[0];
+    assert.equal(singleLine.className,code.className);
+    assert.equal(singleLine.children[0].textContent,'js');
+    singleLine.children[2].children[0].events.click();assert.equal(copies[1],'npm test');
   }finally{globalThis.document=saved;}
 });
 

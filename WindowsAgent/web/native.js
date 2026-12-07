@@ -61,19 +61,16 @@
       const line=lines[i];if(!line.trim()){i++;continue;}
       const fence=line.match(/^\s*```([^`]*)$/);
       if(fence){let code=[];i++;while(i<lines.length&&!/^\s*```/.test(lines[i]))code.push(lines[i++]);if(i<lines.length)i++;
-        const language=fence[1].trim(), source=code.join('\n'), singleLine=code.length===1;
-        const wrap=node('div',singleLine?'m-code m-code-single':'m-code'), pre=node('pre');
+        const language=fence[1].trim(), source=code.join('\n');
+        const wrap=node('div','m-chat-card m-code'), pre=node('pre','m-chat-card-body');
         const copy=button('复制','m-copy-code',()=>onCopy(source));
         copy.setAttribute('aria-label','复制代码');
         pre.append(node('code','',source));
-        if(singleLine){
-          pre.setAttribute('aria-label',language?language+' 代码':'代码');
-          wrap.append(pre,copy);
-        }else{
-          const head=node('div','m-code-head');
-          head.append(node('span','',language||'代码'),copy);
-          wrap.append(head,pre);
-        }
+        const heading=node('div','m-chat-card-heading');
+        heading.append(node('span','',language||'代码'));
+        const actions=node('div','m-chat-card-actions');
+        actions.append(copy);
+        wrap.append(heading,pre,actions);
         parent.append(wrap);continue;
       }
       if(i+1<lines.length&&line.includes('|')&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])) {
@@ -471,18 +468,18 @@
           root.append(done);
           continue;
         }
-        const card=node('section','m-approval'), content=node('div','m-approval-content');
-        const head=node('div','m-approval-heading');
+        const card=node('section','m-chat-card m-approval'), content=node('div','m-chat-card-body');
+        const head=node('div','m-chat-card-heading');
         const title=approval.state==='response_written'?'等待电脑确认':approval.state==='unknown'?'请在电脑核对审批':'需要确认';
         head.append(icon('shield'),node('span','',title));
-        content.append(head);
+        card.append(head);
         const request=approval.request||{};
         if(request.reason)content.append(node('p','',request.reason));
         const detail=text(request.command)||text(request.commandText)||text(request.cwd)||text(request.grantRoot);
         if(detail)content.append(node('pre','',detail));
-        card.append(content);
+        if(request.reason||detail)card.append(content);
         if(approval.state==='waiting'||approval.state==='sending'){
-          const row=node('div','m-approval-actions'), decisions=approval.decisions||[];
+          const row=node('div','m-chat-card-actions'), decisions=approval.decisions||[];
           for(const decision of ['decline','accept','cancel']){
             if(!decisions.includes(decision))continue;
             const label={decline:'拒绝',accept:'允许这次',cancel:'取消任务'}[decision];
@@ -500,10 +497,10 @@
     openPanel(name){clearTimeout(this.closeTimer);for(const id of ['nativeOverlay','nativeDrawer','nativeSheet'])delete $(id).dataset.closing;const existing=!!this.panel;if(!existing){this.panelOpener=document.activeElement;history.pushState({...history.state,cgrNativePanel:true},'');}this.panel=name;$('nativeOverlay').hidden=false;$('nativeDrawer').hidden=name!=='drawer';$('nativeSheet').hidden=name==='drawer';$('nativeApp').inert=true;$('nativePair').inert=true;$('nativeMenu').setAttribute('aria-expanded',String(name==='drawer'));if(name==='drawer'){this.renderThreads();$('nativeDrawer').querySelector('button').focus();}else $('nativeSheet').querySelector('button').focus();}
     closePanel(pop=true,animate=true){const previous=this.panel;if(!previous&&animate)return;clearTimeout(this.closeTimer);this.panel='';$('nativeMenu').setAttribute('aria-expanded','false');const finish=()=>{for(const id of ['nativeOverlay','nativeDrawer','nativeSheet']){$(id).hidden=true;delete $(id).dataset.closing;}$('nativeApp').inert=false;$('nativePair').inert=false;if(previous&&this.panelOpener?.isConnected)this.panelOpener.focus({preventScroll:true});};
       if(previous&&animate&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){$('nativeOverlay').dataset.closing='true';$(previous==='drawer'?'nativeDrawer':'nativeSheet').dataset.closing='true';this.closeTimer=setTimeout(()=>{if(!this.panel)finish();},180);}else finish();if(pop&&previous&&history.state?.cgrNativePanel)history.back();}
-    sheet(title,layout=''){const sheet=$('nativeSheet');sheet.dataset.layout=layout;$('nativeSheetTitle').textContent=title;$('nativeSheetBody').replaceChildren();this.openPanel('sheet');return $('nativeSheetBody');}
+    sheet(title){$('nativeSheetTitle').textContent=title;$('nativeSheetBody').replaceChildren();this.openPanel('sheet');return $('nativeSheetBody');}
     action(name){switch(name){case'drawer':this.openPanel('drawer');break;case'close':this.closePanel();break;case'new':this.newThread();break;case'latest':this.latest();break;case'models':this.modelsSheet();break;case'connection':this.connectionSheet();break;case'settings':this.settingsSheet();break;case'stop':this.stop();break;case'theme':this.setTheme(this.theme==='dark'?'light':'dark');break;}}
     modelsSheet(){
-      const root=this.sheet('模型设置','models'), model=this.currentModel(), group=node('div','m-config-group');
+      const root=this.sheet('模型设置'), model=this.currentModel(), group=node('div','m-config-group');
       const row=button('','m-config-row',()=>this.modelOptionsSheet());
       row.append(node('span','','模型'),node('span','m-config-value',model?.displayName||model?.name||this.selectedModel||'默认'),icon('chevronDown'));
       group.append(row);
@@ -533,8 +530,8 @@
       root.append(group);
       if(!this.models.length)root.append(node('p','m-sheet-description','模型目录暂不可用'));
     }
-    modelOptionsSheet(){const root=this.sheet('选择模型','models');const current=this.selectedModel||this.thread?.model;const defaultChoice=button(this.thread?'使用对话默认模型':'使用电脑默认模型','m-sheet-row',()=>{this.selectedModel='';this.selectedEffort='';this.renderComposer();this.modelsSheet();});defaultChoice.setAttribute('aria-checked',String(!current));root.append(defaultChoice);
-      for(const model of this.models){const id=model.model||model.id;if(!id)continue;const choice=button('','m-sheet-row',()=>{this.selectedModel=id;this.selectedEffort='';this.renderComposer();this.modelsSheet();});choice.setAttribute('aria-checked',String(current===id));choice.append(node('span','',model.displayName||model.name||id));if(current===id)choice.append(icon('check'));root.append(choice);}
+    modelOptionsSheet(){const root=this.sheet('选择模型');const current=this.selectedModel||this.thread?.model;const defaultChoice=button(this.thread?'使用对话默认模型':'使用电脑默认模型','m-sheet-row',()=>{this.selectedModel='';this.selectedEffort='';this.renderComposer();this.modelsSheet();});defaultChoice.setAttribute('aria-checked',String(!current));root.append(defaultChoice);
+      for(const model of this.models){const id=model.model||model.id;if(!id)continue;const choice=button('','m-sheet-row',()=>{this.selectedModel=id;this.selectedEffort='';this.renderComposer();this.modelsSheet();});choice.setAttribute('aria-checked',String(current===id));const info=node('span','',model.displayName||model.name||id);if(model.description)info.append(node('small','',model.description));choice.append(info);if(current===id)choice.append(icon('check'));root.append(choice);}
       if(this.modelCursor)root.append(button('加载更多','m-thread-more',async()=>{await this.loadModels(true);this.modelOptionsSheet();}));}
     connectionSheet(){
       const root=this.sheet('电脑连接');
