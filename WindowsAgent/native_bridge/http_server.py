@@ -1,0 +1,181 @@
+"""Small authenticated HTTP surface; no arbitrary RPC forwarding or UI control."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import ipaddress
+import json
+import secrets
+
+from aiohttp import web
+
+from .core import Bridge, BridgeError
+
+
+def make_app(bridge: Bridge, management_token: str, *, public_origin: str | None = None) -> web.Application:
+    if not isinstance(management_token, str) or len(management_token) < 24:
+        raise ValueError('Management token must have at least 24 characters')
+
+    @web.middleware
+    async def errors(request, handler):
+        try:
+            origin = request.headers.get('Origin')
+            allowed_origins = {f'{request.scheme}://{request.host}'}
+            if public_origin:
+                allowed_origins.add(public_origin)
+            if origin and origin not in allowed_origins:
+                raise BridgeError(403, 'cross_origin_request')
+            response = await handler(request)
+            if not response.prepared:
+                response.headers['Cache-Control'] = 'no-store'
+                response.headers['X-Content-Type-Options'] = 'nosniff'
+            return response
+        except BridgeError as exc:
+            return web.json_response({'ok': False, 'code': exc.code, 'error': str(exc)},
+                                     status=exc.status, headers={'Cache-Control': 'no-store'})
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError, TypeError):
+            return web.json_response({'ok': False, 'code': 'invalid_request'}, status=400)
+
+    app = web.Application(middlewares=[errors], client_max_size=256 * 1024)
+
+    def device(request):
+        header = request.headers.get('Authorization', '')
+        if not header.startswith('Bearer '):
+            raise BridgeError(401, 'pairing_required')
+        return bridge.authenticate(header[7:])
+
+    def target(request):
+        scope, host = request.query.get('accountScope'), request.query.get('hostId')
+        if not scope or not host:
+            raise BridgeError(400, 'host_and_account_scope_required')
+        return scope, host
+
+    async def body(request):
+        if request.content_type != 'application/json':
+            raise BridgeError(415, 'json_required')
+        value = await request.json()
+        if not isinstance(value, dict):
+            raise BridgeError(400, 'object_required')
+        return value
+
+    async def health(request):
+        return web.json_response({'ok': True, 'service': 'desktop-bridge', 'protocol': 1,
+                                  'connected': bridge.runtime.connected and not bridge.frozen,
+                                  'backend': 'native', 'independentThreads': True,
+                                  'sharedDesktopVerified': False, 'connectionError': bridge.connection_error})
+
+    async def hosts(request):
+        return web.json_response({'ok': True, 'hosts': bridge.hosts(device(request))})
+
+    async def pair(request):
+        value = await body(request)
+        if value.get('action') == 'ticket':
+            try:
+                local = ipaddress.ip_address(request.remote or '').is_loopback
+            except ValueError:
+                local = False
+            supplied = request.headers.get('X-Management-Token', '')
+            if not local or not secrets.compare_digest(supplied, management_token):
+                raise BridgeError(403, 'local_management_required')
+            if set(value) - {'action', 'followAccount'}:
+                raise BridgeError(400, 'invalid_ticket_request')
+            result = bridge.issue_ticket(value.get('followAccount', False))
+        else:
+            if set(value) - {'ticket', 'name'}:
+                raise BridgeError(400, 'invalid_pairing_request')
+            result = bridge.pair(value.get('ticket'), value.get('name', 'Phone'))
+        return web.json_response({'ok': True, **result})
+
+    async def threads(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.list_threads(who, scope, cursor=request.query.get('cursor'),
+                                           limit=int(request.query.get('limit', '30')), host_id=host)
+        return web.json_response({'ok': True, **result})
+
+    async def models(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.list_models(who, scope, cursor=request.query.get('cursor'),
+                                          limit=int(request.query.get('limit', '50')), host_id=host)
+        return web.json_response({'ok': True, **result})
+
+    async def thread(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.read_thread(who, scope, request.match_info['thread'], host_id=host)
+        return web.json_response({'ok': True, **result})
+
+    async def command(request):
+        who = device(request)
+        result = await bridge.command(who, await body(request))
+        return web.json_response({'ok': True, **result}, status=202 if result['state'] == 'dispatching' else 200)
+
+    async def history(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.history_page(who, scope, request.match_info['thread'], request.match_info['kind'],
+                                           cursor=request.query.get('cursor'), limit=int(request.query.get('limit', '30')),
+                                           sort_direction=request.query.get('sortDirection'),
+                                           turn_id=request.query.get('turnId'), host_id=host)
+        return web.json_response({'ok': True, **result})
+
+    async def command_status(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.reconcile_command(who, scope, request.match_info['command'], host_id=host)
+        return web.json_response({'ok': True, **result})
+
+    async def events(request):
+        who = device(request)
+        scope, host = target(request)
+        threads = request.query.get('threadIds', '').split(',')
+        after = request.headers.get('Last-Event-ID') or request.query.get('after')
+        sub, backlog, cursor = await bridge.subscribe(who, scope, threads, after, host_id=host)
+        response = web.StreamResponse(headers={
+            'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store',
+            'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff'})
+
+        async def write(event):
+            value = json.dumps(event, ensure_ascii=False, separators=(',', ':'))
+            prefix = f"id: {event['cursor']}\n" if event.get('cursor') else ''
+            packet = (prefix + 'data: ' + value + '\n\n').encode()
+            if len(packet) > 2 * 1024 * 1024:
+                terminal = {'type': 'resync_required', 'terminal': True,
+                            'data': {'reason': 'event_too_large', 'resumeAfter': event.get('cursor')}}
+                packet = ('data: ' + json.dumps(terminal) + '\n\n').encode()
+                await asyncio.wait_for(response.write(packet), 10)
+                raise ConnectionError('Snapshot resynchronization required')
+            await asyncio.wait_for(response.write(packet), 10)
+
+        try:
+            await response.prepare(request)
+            await write({'type': 'ready', 'data': {'cursor': cursor, 'accountScope': scope}})
+            for event in backlog:
+                if sub.closed:
+                    break
+                await write(event)
+            while True:
+                try:
+                    event = await asyncio.wait_for(sub.queue.get(), 15)
+                except TimeoutError:
+                    await asyncio.wait_for(response.write(b': keepalive\n\n'), 10)
+                    continue
+                await write(event)
+                if event.get('terminal'):
+                    break
+        except (ConnectionError, TimeoutError, RuntimeError):
+            pass
+        finally:
+            bridge.unsubscribe(sub)
+            with contextlib.suppress(ConnectionError, RuntimeError, TimeoutError):
+                await asyncio.wait_for(response.write_eof(), 2)
+        return response
+
+    app.add_routes([web.get('/v1/health', health), web.post('/v1/pair', pair),
+                    web.get('/v1/hosts', hosts), web.get('/v1/threads', threads),
+                    web.get('/v1/models', models),
+                    web.get('/v1/threads/{thread}', thread), web.get('/v1/events', events),
+                    web.get('/v1/threads/{thread}/{kind:turns|items}', history),
+                    web.post('/v1/commands', command), web.get('/v1/commands/{command}', command_status)])
+    return app

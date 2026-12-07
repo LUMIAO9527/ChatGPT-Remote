@@ -117,8 +117,10 @@ def _mobile_document(path: str, modified_ns: int, size: int) -> tuple[bytes, str
     return page, etag, gzip.compress(page, 6)
 
 
-def mobile_document() -> tuple[bytes, str, bytes]:
-    path = HERE / 'web' / 'index.html'
+def mobile_document(filename: str = 'index.html') -> tuple[bytes, str, bytes]:
+    if filename not in ('index.html', 'legacy.html'):
+        raise ValueError('Unsupported mobile document')
+    path = HERE / 'web' / filename
     stat = path.stat()
     return _mobile_document(str(path), stat.st_mtime_ns, stat.st_size)
 
@@ -1570,12 +1572,12 @@ def make_handler(state: AgentState):
             if not self.require_access():
                 return
             try:
-                if path == "/":
+                if path in ('/', '/legacy', '/legacy.html'):
                     ticket=parse_qs(urlsplit(self.path).query).get('pair',[''])[0]
                     if ticket and not state.pair_ticket_valid(ticket):
                         self.send_expired_pair()
                         return
-                    page, etag, compressed = mobile_document()
+                    page, etag, compressed = mobile_document('legacy.html' if path != '/' else 'index.html')
                     headers = {"Cache-Control": "no-cache", "ETag": etag}
                     if self.headers.get("If-None-Match") == etag:
                         self.send_bytes(b"", code=304, content_type="text/html; charset=utf-8",
@@ -1583,9 +1585,17 @@ def make_handler(state: AgentState):
                     else:
                         self.send_bytes(page, content_type="text/html; charset=utf-8",
                                         extra_headers=headers, compressed_body=compressed)
+                elif path == '/mobile.css':
+                    css = (HERE / 'web' / 'mobile.css').resolve()
+                    if not css.is_relative_to((HERE / 'web').resolve()) or not css.is_file():
+                        self.reject('静态资源不存在', 404)
+                        return
+                    self.send_bytes(css.read_bytes(), content_type='text/css; charset=utf-8',
+                                    extra_headers={'Cache-Control': 'no-cache'})
                 elif path == "/api/health":
                     self.send_json({"ok": True, "name": "ChatGPT Remote",
                                     "version": VERSION, "mock": state.mock,
+                                    "backend": "uia", "independentThreads": False,
                                     "computerName": computer_name(state.computer_name_dir),
                                     "transport": state.transport_info()})
                 elif path == "/api/windows":

@@ -3,6 +3,7 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--host',default='127.0.0.1')
@@ -12,10 +13,14 @@ args=parser.parse_args()
 root=Path(__file__).resolve().parents[1]
 class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path not in ('/', '/ChatGPT-Remote-Preview.html'):
+        path = urlsplit(self.path).path
+        allowed = {'/': '/ChatGPT-Remote-Preview.html',
+                   '/ChatGPT-Remote-Preview.html': '/ChatGPT-Remote-Preview.html',
+                   '/ChatGPT-Remote-Native-Preview.html': '/ChatGPT-Remote-Native-Preview.html'}
+        if path not in allowed:
             self.send_error(404)
             return
-        self.path='/ChatGPT-Remote-Preview.html'
+        self.path=allowed[path]
         super().do_GET()
     def log_message(self,*args):pass
 server=ThreadingHTTPServer((args.host,args.port),partial(Handler,directory=str(root)))

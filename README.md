@@ -4,6 +4,24 @@
 
 通过手机浏览器连接电脑上的 ChatGPT，继续查看对话、发送消息和操作窗口。电脑端提供 **ChatGPT Remote 本地插件**，本机服务负责手机连接。
 
+## 当前开发分支：手机网页与原生协议连接
+
+`codex/windows-mobile-v3` 在 2.4.2 基线上增加了手机网页改版，以及显式接入**已有 app-server** 的原生 HTTP/SSE 服务。网页采用悬浮胶囊顶栏、可展开输入框、对话抽屉、底部配置面板、真实模型与思考强度目录，并处理流式消息、断线恢复和账号隔离。
+
+现有插件仍使用 8765 兼容服务；新入口默认 8766，需按本机证据配置已有端点后启动。**本分支尚未完成 Windows GUI 共用运行时、真实手机性能和安装包验收，不能当作已发布的 3.0 成品。** `sharedDesktopVerified` 当前保持 false。当前原生入口主要面向 app-server 提供的会话能力，普通 ChatGPT 云聊天、语音、附件等覆盖范围需分别验证。
+
+- [Windows 诊断与原生启动](docs/WINDOWS-NATIVE-DIAGNOSTICS.md)
+- [手机网页设计与交互](docs/MOBILE-V3-DESIGN.md) · [官方动效参考与实现约定](docs/MOBILE-MOTION.md)
+- [原生 HTTP/SSE 接口](docs/NATIVE-API.md) · [桌面 AI 开发执行提示词](docs/DESKTOP-AI-PROMPT.md)
+
+生成仅含合成数据、无需登录的可交互预览：
+
+```powershell
+python tools/build_review.py --native-only --output ChatGPT-Remote-Native-Preview.html
+```
+
+`tools/serve_native_fixture.py` 则用于实际网页 HTTP/SSE 联调；它使用合成上游，不连接 OpenAI 或桌面，不能作为共享桌面已经成功的证据。
+
 ## 本地插件版
 
 当前插件版本为 **2.4.2**。[版本记录](CHANGELOG.md)
