@@ -173,7 +173,10 @@
       $('nativePairForm').addEventListener('submit',event=>{event.preventDefault();this.pair($('nativePairLink').value.trim());});
       $('nativeComposer').addEventListener('submit',event=>{event.preventDefault();this.send();});
       $('nativeMessage').addEventListener('input',()=>{this.draftSave();this.resizeComposer();});
-      $('nativeMessage').addEventListener('focus',()=>this.renderComposer());$('nativeMessage').addEventListener('blur',()=>requestAnimationFrame(()=>this.renderComposer()));
+      $('nativeComposer').addEventListener('focusin',()=>this.renderComposer());
+      $('nativeComposer').addEventListener('focusout',()=>requestAnimationFrame(()=>this.renderComposer()));
+      const modelButton=$('nativeModelButton');
+      modelButton.addEventListener('pointerdown',()=>modelButton.focus({preventScroll:true}));
       $('nativeMessage').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.isComposing){event.preventDefault();this.send();}});
       $('nativeSearch').addEventListener('input',()=>this.renderThreads());$('nativeOlder').addEventListener('click',()=>this.older());
       $('nativeChat').addEventListener('scroll',()=>{$('nativeLatest').hidden=this.nearBottom();},{passive:true});
@@ -432,9 +435,10 @@
       const current=this.selectedModel||this.thread?.model, model=this.currentModel();
       $('nativeModelLabel').textContent=(model?.displayName||model?.name||current||'默认模型')+(this.selectedEffort?' · '+effortLabel(this.selectedEffort):'');
       const modelLocked=!!this.activeTurn||!this.connected;
-      $('nativeModelButton').disabled=modelLocked;
-      $('nativeModelShortcut').disabled=modelLocked;
-      $('nativeComposer').dataset.expanded=String(hasInput||document.activeElement===input);
+      const modelButton=$('nativeModelButton');
+      modelButton.disabled=modelLocked;
+      const focus=document.activeElement;
+      $('nativeComposer').dataset.expanded=String(hasInput||focus===input||focus===modelButton);
       this.renderHeader();
     }
     resizeComposer(){
@@ -653,7 +657,11 @@
       }
       root.append(button('重新连接','m-secondary m-reconnect',()=>{this.closePanel();this.connect();}));
     }
-    settingsSheet(){const root=this.sheet('设置');root.append(node('p','m-sheet-group','外观'));const themes=node('div','m-theme-options');[['system','跟随系统'],['light','浅色'],['dark','深色']].forEach(([value,label])=>{const option=button(label,'',()=>{this.setTheme(value);this.settingsSheet();});option.setAttribute('aria-pressed',String(this.theme===value));themes.append(option);});root.append(themes);
+    settingsSheet(){const root=this.sheet('设置');
+      const model=button('','m-config-row',()=>this.modelsSheet());
+      model.disabled=$('nativeModelButton').disabled;
+      model.append(node('span','','模型设置'),node('span','m-config-value',$('nativeModelLabel').textContent),icon('chevronDown'));
+      root.append(model,node('p','m-sheet-group','外观'));const themes=node('div','m-theme-options');[['system','跟随系统'],['light','浅色'],['dark','深色']].forEach(([value,label])=>{const option=button(label,'',()=>{this.setTheme(value);this.settingsSheet();});option.setAttribute('aria-pressed',String(this.theme===value));themes.append(option);});root.append(themes);
       const field=node('label','m-field','新对话目录（可选）');const input=node('input');input.placeholder='电脑默认目录';input.value=this.draftCwd;input.autocomplete='off';input.addEventListener('change',()=>{this.draftCwd=input.value.trim();});field.append(input);root.append(field);
       root.append(node('p','m-sheet-description',this.device?.followAccount?'账号跟随电脑。':'电脑切换账号后需重新配对。'));
       root.append(button('解除浏览器配对','m-sheet-row',()=>{const box=this.sheet('解除配对？');box.append(node('p','m-sheet-description','再次连接时需要新的配对链接。'));const row=node('div','m-button-row');row.append(button('取消','m-secondary',()=>this.closePanel()),button('解除配对','m-primary',()=>{this.draftSave();storeRemove(STORAGE);this.token='';this.device=null;this.resetContext();this.showPair();}));box.append(row);}));}
