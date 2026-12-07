@@ -61,8 +61,20 @@
       const line=lines[i];if(!line.trim()){i++;continue;}
       const fence=line.match(/^\s*```([^`]*)$/);
       if(fence){let code=[];i++;while(i<lines.length&&!/^\s*```/.test(lines[i]))code.push(lines[i++]);if(i<lines.length)i++;
-        const wrap=node('div','m-code'),head=node('div','m-code-head'),pre=node('pre'),body=node('code','',code.join('\n'));
-        head.append(node('span','',fence[1].trim()||'代码'),button('复制','m-copy-code',()=>onCopy(code.join('\n'))));pre.append(body);wrap.append(head,pre);parent.append(wrap);continue;
+        const language=fence[1].trim(), source=code.join('\n'), singleLine=code.length===1;
+        const wrap=node('div',singleLine?'m-code m-code-single':'m-code'), pre=node('pre');
+        const copy=button('复制','m-copy-code',()=>onCopy(source));
+        copy.setAttribute('aria-label','复制代码');
+        pre.append(node('code','',source));
+        if(singleLine){
+          pre.setAttribute('aria-label',language?language+' 代码':'代码');
+          wrap.append(pre,copy);
+        }else{
+          const head=node('div','m-code-head');
+          head.append(node('span','',language||'代码'),copy);
+          wrap.append(head,pre);
+        }
+        parent.append(wrap);continue;
       }
       if(i+1<lines.length&&line.includes('|')&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])) {
         const wrap=node('div','m-table-wrap'),table=node('table'),head=node('thead'),row=node('tr');
@@ -449,27 +461,52 @@
       try{const receipt=await this.api('/v1/commands/'+encodeURIComponent(pending.commandId),{context:pending.context});if(!this.same(pending.context))return;this.applyReceipt(pending,receipt);if(receipt.state==='unknown')this.toast('尚未确认是否送达，内容会继续保留，不会重复发送。');}
       catch(error){if(this.same(pending.context))this.handleError(error);}finally{pending.checking=false;if(this.same(pending.context)&&(this.thread?.id||'new')===pending.threadId)this.renderMessages();}}
     async stop(){if(!this.thread||!this.activeTurn||this.stopPending||!this.connected||!this.streamReady)return;const context=this.context(),view=this.view,id=this.thread.id,turn=this.activeTurn;this.stopPending=true;this.renderComposer();try{const result=await this.command('turn.interrupt',{turnId:turn},id,context);if(this.same(context)){if(result.state==='acknowledged')this.toast('正在停止任务');else this.toast('停止状态尚未确认，请查看电脑上的任务。');}}catch(e){if(this.same(context))this.handleError(e);}finally{if(this.same(context)&&view===this.view){this.stopPending=false;this.renderComposer();}}}
-    renderApprovals(){const root=$('nativeApprovals');root.replaceChildren();for(const approval of this.approvals.values()){
-        if(approval.state==='resolved'){const done=node('div','m-approval-result');done.append(icon('check'),node('span','','审批已处理'));root.append(done);continue;}
-        const card=node('section','m-approval'),head=node('div','m-approval-heading');head.append(icon('shield'),node('span','','需要确认'));card.append(head);
+    renderApprovals(){
+      const root=$('nativeApprovals');
+      root.replaceChildren();
+      for(const approval of this.approvals.values()){
+        if(approval.state==='resolved'){
+          const done=node('div','m-approval-result');
+          done.append(icon('check'),node('span','','审批已处理'));
+          root.append(done);
+          continue;
+        }
+        const card=node('section','m-approval'), content=node('div','m-approval-content');
+        const head=node('div','m-approval-heading');
+        const title=approval.state==='response_written'?'等待电脑确认':approval.state==='unknown'?'请在电脑核对审批':'需要确认';
+        head.append(icon('shield'),node('span','',title));
+        content.append(head);
         const request=approval.request||{};
-        const reason=approval.state==='response_written'?'等待电脑确认':approval.state==='unknown'?'请在电脑核对审批':request.reason;
-        if(reason)card.append(node('p','',reason));
-        const detail=text(request.command)||text(request.commandText)||text(request.cwd)||text(request.grantRoot);if(detail)card.append(node('pre','',detail));
-        if(approval.state==='waiting'||approval.state==='sending'){const row=node('div','m-button-row');const decisions=approval.decisions||[];for(const decision of ['decline','accept','cancel']){if(!decisions.includes(decision))continue;const label={decline:'拒绝',accept:'允许这次',cancel:'取消任务'}[decision];const choice=button(label,decision==='accept'?'m-primary':'m-secondary',()=>this.respond(approval,decision));choice.disabled=!this.connected||approval.state==='sending';row.append(choice);}card.append(row);}root.append(card);}}
+        if(request.reason)content.append(node('p','',request.reason));
+        const detail=text(request.command)||text(request.commandText)||text(request.cwd)||text(request.grantRoot);
+        if(detail)content.append(node('pre','',detail));
+        card.append(content);
+        if(approval.state==='waiting'||approval.state==='sending'){
+          const row=node('div','m-approval-actions'), decisions=approval.decisions||[];
+          for(const decision of ['decline','accept','cancel']){
+            if(!decisions.includes(decision))continue;
+            const label={decline:'拒绝',accept:'允许这次',cancel:'取消任务'}[decision];
+            const choice=button(label,decision==='accept'?'m-primary':'m-secondary',()=>this.respond(approval,decision));
+            choice.disabled=!this.connected||approval.state==='sending';
+            row.append(choice);
+          }
+          card.append(row);
+        }
+        root.append(card);
+      }
+    }
     async respond(approval,decision){if(approval.state!=='waiting'||!this.thread)return;const context=this.context(),id=this.thread.id;approval.state='sending';this.renderApprovals();try{const result=await this.command('approval.respond',{requestId:approval.requestId,decision},id,context);if(!this.same(context)||approval.state==='resolved')return;approval.state=result.state==='response_written'?'response_written':result.state==='rejected'?'resolved':'unknown';}catch(error){if(!this.same(context)||approval.state==='resolved')return;approval.state=error.code==='approval_expired'?'resolved':'unknown';this.handleError(error);}this.renderApprovals();}
     handleError(error){if(['pairing_required','device_account_mismatch'].includes(error.code)){this.resetContext();this.showPair(explain(error));return;}if(['account_changed','account_or_runtime_changed'].includes(error.code)){this.draftSave();this.resetContext();this.connect();return;}this.banner(explain(error),'重新连接',()=>this.connect(),'error');}
     openPanel(name){clearTimeout(this.closeTimer);for(const id of ['nativeOverlay','nativeDrawer','nativeSheet'])delete $(id).dataset.closing;const existing=!!this.panel;if(!existing){this.panelOpener=document.activeElement;history.pushState({...history.state,cgrNativePanel:true},'');}this.panel=name;$('nativeOverlay').hidden=false;$('nativeDrawer').hidden=name!=='drawer';$('nativeSheet').hidden=name==='drawer';$('nativeApp').inert=true;$('nativePair').inert=true;$('nativeMenu').setAttribute('aria-expanded',String(name==='drawer'));if(name==='drawer'){this.renderThreads();$('nativeDrawer').querySelector('button').focus();}else $('nativeSheet').querySelector('button').focus();}
     closePanel(pop=true,animate=true){const previous=this.panel;if(!previous&&animate)return;clearTimeout(this.closeTimer);this.panel='';$('nativeMenu').setAttribute('aria-expanded','false');const finish=()=>{for(const id of ['nativeOverlay','nativeDrawer','nativeSheet']){$(id).hidden=true;delete $(id).dataset.closing;}$('nativeApp').inert=false;$('nativePair').inert=false;if(previous&&this.panelOpener?.isConnected)this.panelOpener.focus({preventScroll:true});};
       if(previous&&animate&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){$('nativeOverlay').dataset.closing='true';$(previous==='drawer'?'nativeDrawer':'nativeSheet').dataset.closing='true';this.closeTimer=setTimeout(()=>{if(!this.panel)finish();},180);}else finish();if(pop&&previous&&history.state?.cgrNativePanel)history.back();}
-    sheet(title){$('nativeSheetTitle').textContent=title;$('nativeSheetBody').replaceChildren();this.openPanel('sheet');return $('nativeSheetBody');}
+    sheet(title,layout=''){const sheet=$('nativeSheet');sheet.dataset.layout=layout;$('nativeSheetTitle').textContent=title;$('nativeSheetBody').replaceChildren();this.openPanel('sheet');return $('nativeSheetBody');}
     action(name){switch(name){case'drawer':this.openPanel('drawer');break;case'close':this.closePanel();break;case'new':this.newThread();break;case'latest':this.latest();break;case'models':this.modelsSheet();break;case'connection':this.connectionSheet();break;case'settings':this.settingsSheet();break;case'stop':this.stop();break;case'theme':this.setTheme(this.theme==='dark'?'light':'dark');break;}}
     modelsSheet(){
-      const root=this.sheet('模型设置'), model=this.currentModel(), group=node('div','m-config-group');
+      const root=this.sheet('模型设置','models'), model=this.currentModel(), group=node('div','m-config-group');
       const row=button('','m-config-row',()=>this.modelOptionsSheet());
       row.append(node('span','','模型'),node('span','m-config-value',model?.displayName||model?.name||this.selectedModel||'默认'),icon('chevronDown'));
       group.append(row);
-      root.append(group);
       const options=this.effortOptions(model);
       if(options.length>1){
         const section=node('section','m-effort'), heading=node('div','m-effort-heading');
@@ -482,28 +519,22 @@
         range.setAttribute('aria-label','思考强度');
         range.setAttribute('aria-valuetext',label.textContent);
         range.style.setProperty('--m-range-progress',(index/(options.length-1)*100)+'%');
-        const description=node('p','m-sheet-description',options[index].description||'');
-        description.hidden=!description.textContent;
         range.addEventListener('input',()=>{
           const option=options[Number(range.value)];
           this.selectedEffort=option.reasoningEffort;
           label.textContent=effortLabel(option.reasoningEffort);
-          description.textContent=option.description||'';
-          description.hidden=!description.textContent;
           range.setAttribute('aria-valuetext',label.textContent);
           range.style.setProperty('--m-range-progress',(Number(range.value)/(options.length-1)*100)+'%');
           this.renderComposer();
         });
-        const stops=node('div','m-effort-stops');
-        options.forEach(option=>stops.append(node('span','',effortLabel(option.reasoningEffort))));
-        section.append(heading,range,stops,description);
-        root.append(section);
+        section.append(heading,range);
+        group.append(section);
       }
+      root.append(group);
       if(!this.models.length)root.append(node('p','m-sheet-description','模型目录暂不可用'));
-      root.append(button('完成','m-config-done',()=>this.closePanel()));
     }
-    modelOptionsSheet(){const root=this.sheet('选择模型');const current=this.selectedModel||this.thread?.model;const defaultChoice=button(this.thread?'使用对话默认模型':'使用电脑默认模型','m-sheet-row',()=>{this.selectedModel='';this.selectedEffort='';this.renderComposer();this.modelsSheet();});defaultChoice.setAttribute('aria-checked',String(!current));root.append(defaultChoice);
-      for(const model of this.models){const id=model.model||model.id;if(!id)continue;const choice=button('','m-sheet-row',()=>{this.selectedModel=id;this.selectedEffort='';this.renderComposer();this.modelsSheet();});choice.setAttribute('aria-checked',String(current===id));const info=node('span','',model.displayName||model.name||id);if(model.description)info.append(node('small','',model.description));choice.append(info);if(current===id)choice.append(icon('check'));root.append(choice);}
+    modelOptionsSheet(){const root=this.sheet('选择模型','models');const current=this.selectedModel||this.thread?.model;const defaultChoice=button(this.thread?'使用对话默认模型':'使用电脑默认模型','m-sheet-row',()=>{this.selectedModel='';this.selectedEffort='';this.renderComposer();this.modelsSheet();});defaultChoice.setAttribute('aria-checked',String(!current));root.append(defaultChoice);
+      for(const model of this.models){const id=model.model||model.id;if(!id)continue;const choice=button('','m-sheet-row',()=>{this.selectedModel=id;this.selectedEffort='';this.renderComposer();this.modelsSheet();});choice.setAttribute('aria-checked',String(current===id));choice.append(node('span','',model.displayName||model.name||id));if(current===id)choice.append(icon('check'));root.append(choice);}
       if(this.modelCursor)root.append(button('加载更多','m-thread-more',async()=>{await this.loadModels(true);this.modelOptionsSheet();}));}
     connectionSheet(){
       const root=this.sheet('电脑连接');
@@ -554,7 +585,7 @@
         const receipt={state:'acknowledged',commandId:body.commandId,threadId:body.threadId,result};this.receipts.set(body.commandId,receipt);return receipt;
       }throw new ApiError('preview_route_unavailable');
     }
-    approval(){this.emit('approval_requested',{requestId:'preview-approval',method:'item/commandExecution/requestApproval',request:{reason:'示例：运行项目的测试，检查刚才的修改。',command:'npm test',turnId:'preview-turn'},decisions:['accept','decline']});}
+    approval(){this.emit('approval_requested',{requestId:'preview-approval',method:'item/commandExecution/requestApproval',request:{command:'npm test',turnId:'preview-turn'},decisions:['accept','decline']});}
   }
   const exported={NativeApp,SSEDecoder,ApiError,renderMarkdown,inlineMarkdown,safeLink,itemText,threadTitle,isActiveStatus,PreviewAPI};
   if(typeof module!=='undefined'&&module.exports)module.exports=exported;

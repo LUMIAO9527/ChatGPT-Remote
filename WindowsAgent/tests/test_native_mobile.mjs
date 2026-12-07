@@ -29,10 +29,11 @@ test('Markdown links cannot execute scripts or fabricate local file destinations
 
 function documentStub(){
   class Element{
-    constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.className='';this.events={};this._text='';}
+    constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.className='';this.events={};this.attributes={};this._text='';}
     append(...nodes){this.children.push(...nodes);}
     replaceChildren(...nodes){this.children=nodes;this._text='';}
     addEventListener(name,handler){this.events[name]=handler;}
+    setAttribute(name,value){this.attributes[name]=value;}
     set textContent(value){this._text=String(value);this.children=[];}
     get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
   }
@@ -47,6 +48,11 @@ test('Markdown escapes model HTML and code copy preserves exact code text',()=>{
     const code=root.children[1];assert.equal(code.className,'m-code');
     code.children[0].children[1].events.click();assert.equal(copies[0],'const x = "你好";\n  run(x);');
     assert.equal(code.children[1].children[0].textContent,copies[0]);
+    renderMarkdown(root,'```js\nnpm test\n```',value=>copies.push(value));
+    const compact=root.children[0];
+    assert.equal(compact.className,'m-code m-code-single');
+    assert.equal(compact.children[0].attributes['aria-label'],'js 代码');
+    compact.children[1].events.click();assert.equal(copies[1],'npm test');
   }finally{globalThis.document=saved;}
 });
 
