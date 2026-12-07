@@ -11,6 +11,7 @@
 现有插件仍使用 8765 兼容服务；新入口默认 8766，需按本机证据配置已有端点后启动。**本分支尚未完成 Windows GUI 共用运行时、真实手机性能和安装包验收，不能当作已发布的 3.0 成品。** `sharedDesktopVerified` 当前保持 false。当前原生入口主要面向 app-server 提供的会话能力，普通 ChatGPT 云聊天、语音、附件等覆盖范围需分别验证。
 
 - [Windows 诊断与原生启动](docs/WINDOWS-NATIVE-DIAGNOSTICS.md)
+- [2026-12-07 本机连接验收](docs/WINDOWS-VALIDATION-2026-12-07.md)
 - [手机网页设计与交互](docs/MOBILE-V3-DESIGN.md) · [官方动效参考与实现约定](docs/MOBILE-MOTION.md)
 - [原生 HTTP/SSE 接口](docs/NATIVE-API.md) · [桌面 AI 开发执行提示词](docs/DESKTOP-AI-PROMPT.md)
 
