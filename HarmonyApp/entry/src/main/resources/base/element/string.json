@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "ChatGPT Remote 鸿蒙原生客户端"
+    },
+    {
+      "name": "app_name",
+      "value": "ChatGPT Remote"
+    },
+    {
+      "name": "shortcut_codex",
+      "value": "打开 Codex"
+    },
+    {
+      "name": "shortcut_screen",
+      "value": "打开画面"
+    }
+  ]
+}

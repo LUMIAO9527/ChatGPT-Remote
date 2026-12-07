@@ -1,0 +1,7 @@
+**/build/
+**/.hvigor/
+**/oh_modules/
+*.hap
+*.p7b
+*.p12
+*.csr
