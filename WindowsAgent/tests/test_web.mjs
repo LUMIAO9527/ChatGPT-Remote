@@ -18,7 +18,7 @@ const source = script.replace(end, `
     startControl, stopLive, showOffline, resumeConnection, openDesktopPrompt,
     openScreenView, bindScreenGestures, stageModelChoice, applyModelDraft, confirmModelChoices, modelChoiceConfirmed, openPendingRequests, positionFloatingSurfaces, renderOptions, openMessageResource, resetRemote,
     consumeConversationStream, showStartup, finishStartup, onChatScroll, jumpToLatest, loadOlderMessages, bindChatMessageEvents,
-    openQueue, refreshQueue, renderQueue, invokeQueue, invokeComposerAction, renderPhoneFiles, removePhoneFile, savePhoneDraft, switchPhoneDraft, toast };
+    openQueue, refreshQueue, renderQueue, invokeQueue, invokeComposerAction, invokeStopAction, renderPhoneFiles, removePhoneFile, savePhoneDraft, switchPhoneDraft, toast };
 })();`).replace('  function render(){', '  function render(){ globalThis.recordUiRender();');
 
 function makePage(fetchImpl = async () => { throw new Error('Unexpected request'); }) {
@@ -2338,7 +2338,7 @@ function queueSnapshot(){
     actions:[{id:'resume',operation:'resume',enabled:true}]};
 }
 
-test('the composer stops from an empty input and uses the same button to send a queued draft',async()=>{
+test('the composer sends and stops from separate controls',async()=>{
   const actions=[];
   const paused=queueSnapshot();
   const running={...paused,paused:false,actions:[{id:'observed-stop',operation:'stop',enabled:true}]};
@@ -2348,21 +2348,23 @@ test('the composer stops from an empty input and uses the same button to send a 
     return response(action.kind==='queue'?{ok:true,epoch:7,queue:paused}:{ok:true,epoch:7,submission:{state:'queued'}});
   });
   const {hooks,elements}=page;
-  const button=elements.get('sendEnterBtn'),message=elements.get('message');
+  const send=elements.get('sendEnterBtn'),stopButton=elements.get('stopReplyBtn'),message=elements.get('message');
   hooks.state.view='chat';
   hooks.applyConversationEvent(chatEvent({generating:true,queue:running}));
-  assert.equal(button.getAttribute('data-mode'),'stop');
-  assert.equal(button.getAttribute('aria-label'),'停止当前回复');
-  assert.equal(elements.get('queueActions').children.length,0);
-  assert.equal(await hooks.invokeComposerAction(),true);
+  assert.equal(send.getAttribute('aria-label'),'发送');
+  assert.equal(send.disabled,true);
+  assert.equal(stopButton.hidden,false);
+  assert.equal(stopButton.getAttribute('aria-label'),'停止当前回复');
+  assert.equal(await hooks.invokeStopAction(),true);
   assert.equal(actions[0].kind,'queue');
   assert.equal(actions[0].targetId,'observed-stop');
   assert.equal(elements.get('queueActions').children[0].textContent,'继续');
-  assert.equal(button.getAttribute('data-mode'),'send');
-  assert.equal(button.disabled,true);
+  assert.equal(stopButton.hidden,true);
+  assert.equal(send.disabled,true);
   hooks.applyConversationEvent(chatEvent({generating:true,queue:running,revision:'2'}));
   message.value='加入队列';hooks.renderControls();
-  assert.equal(button.getAttribute('data-mode'),'send');
+  assert.equal(send.getAttribute('aria-label'),'发送');
+  assert.equal(send.disabled,false);
   assert.equal(await hooks.invokeComposerAction(),true);
   assert.equal(actions.length,2);
   assert.equal(actions[1].kind,'message');

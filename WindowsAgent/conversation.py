@@ -28,6 +28,41 @@ ROLE_MARKERS = {"你说：": "user", "你说:": "user", "You said:": "user",
                 "ChatGPT 说：": "assistant", "ChatGPT 说:": "assistant",
                 "ChatGPT said:": "assistant", "用户：": "user", "助手：": "assistant"}
 
+ACTION_PRIMARY = re.compile(r'^(allow|approve|continue|accept|submit|允许|批准|继续|接受|提交)', re.I)
+ACTION_DANGER = re.compile(r'^(deny|decline|cancel|stop|reject|拒绝|取消|停止|不允)', re.I)
+
+
+def prompt_kind(prompt: dict) -> str:
+    if prompt.get('questionnaire'):
+        return 'questionnaire'
+    if prompt.get('approval'):
+        return 'approval'
+    return 'choice'
+
+
+def prompt_actions(items: list[dict]) -> list[dict]:
+    """手机可直接渲染的动作目录；id 与原生条目一致，调用仍走 composer/invoke。"""
+    actions = []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get('id'), str):
+            continue
+        title = str(item.get('title') or '').strip()
+        kind = str(item.get('kind') or '')
+        style = 'option' if kind in ('prompt-radio', 'prompt-check') else 'default'
+        if ACTION_DANGER.match(title):
+            style = 'danger'
+        elif ACTION_PRIMARY.match(title):
+            style = 'primary'
+        action = {'id': item['id'], 'label': title[:120], 'style': style,
+                  'enabled': bool(item.get('enabled'))}
+        if kind in ('prompt-radio', 'prompt-check'):
+            action['selected'] = bool(item.get('selected'))
+        if isinstance(item.get('description'), str) and item['description']:
+            action['description'] = item['description'][:300]
+        actions.append(action)
+    return actions[:20]
+
+
 INFO_OPTION = re.compile(r"^(了解更多|了解详情|查看更多说明|Learn more|More info)(?:[\s….。!！?？:].*)?$", re.I)
 PERMISSION_INFO = re.compile(r"^(Help|帮助|Documentation|文档|Feedback|反馈)(?:[\s….。!！?？:].*)?$", re.I)
 PERMISSION_LABELS = ('自定义 (config.toml)', '完全访问权限', '请求批准', '帮我批准', '工作区内修改', '只读',
@@ -496,9 +531,14 @@ class ConversationReader:
         while len(self.option_catalogs) > 8:
             self.option_catalogs.pop(next(iter(self.option_catalogs)))
         scope = hashlib.sha256(snapshot["identity"].encode()).hexdigest()[:24]
+        prompt_view = None
+        if 'prompt' in snapshot:
+            prompt_view = dict(snapshot['prompt'])
+            prompt_view['kind'] = prompt_kind(prompt_view)
+            prompt_view['actions'] = prompt_actions(items)
         result = {"key": key, "scope": scope, "items": items, "menu": snapshot["menu"], "available": bool(items),"category":snapshot['category'],
                 **({'powerNotice': snapshot['powerNotice']} if 'powerNotice' in snapshot else {}),
-                **({'prompt': snapshot['prompt']} if 'prompt' in snapshot else {})}
+                **({'prompt': prompt_view} if prompt_view else {})}
         for field in ('modelState', 'rootModel'):
             if field in snapshot:
                 result[field] = snapshot[field]

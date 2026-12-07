@@ -265,8 +265,10 @@ test('failed connection replaces indefinite loading and exposes a direct retry',
   assert.equal(elements.get('toast').hidden,false);
   assert.equal(elements.get('noticeRetryBtn').hidden,false);
   assert.equal(elements.get('noticeRetryBtn').disabled,false);
-  assert.equal(elements.get('noticeText').textContent,'连接暂时中断');
+  assert.equal(elements.get('noticeText').textContent,'暂时无法连接，请检查手机网络和电脑上的 Rm。');
   assert.match(elements.get('noticeText').getAttribute('title'),/暂时无法连接/);
+  hooks.setError('暂时无法连接。','network');
+  assert.equal(elements.get('noticeText').textContent,'连接暂时中断');
   assert.doesNotMatch(elements.get('chatError').textContent,/电脑离线|TLS|证书/);
 });
 

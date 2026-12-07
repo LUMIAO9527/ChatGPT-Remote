@@ -234,6 +234,11 @@ class ConversationTests(unittest.TestCase):
         reader._call = call
         observed = reader.composer_options(7)
         self.assertEqual(observed['prompt']['text'], 'Read the fixture directory')
+        self.assertEqual(observed['prompt']['kind'], 'approval')
+        actions = observed['prompt']['actions']
+        self.assertEqual([a['id'] for a in actions], ['allow', 'deny'])
+        self.assertEqual([a['style'] for a in actions], ['primary', 'danger'])
+        self.assertTrue(all(a['enabled'] for a in actions))
         with self.assertRaises(TargetError):
             reader.composer_action(8, observed['key'], 'allow')
         with self.assertRaises(TargetError):

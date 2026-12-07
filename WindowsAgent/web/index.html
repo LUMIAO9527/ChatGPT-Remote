@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/icon.png?v=rm4">
 <title>ChatGPT Remote</title>
 <style>
-/* Initial paint is the same across phone themes. */
+/* Startup and connection screen. */
 .startup-screen{position:fixed;inset:0;z-index:150;background:#fff;color:#111;display:grid;place-items:center;contain:layout paint}
 .startup-content{position:relative;height:64px;display:flex;flex-direction:column;align-items:center}
 .startup-content>.loading-dots{position:absolute;left:50%;top:84px;transform:translateX(-50%)}
@@ -32,6 +32,17 @@ body.starting{background:#fff}
 #homeOpenBtn{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:20px;width:104px;min-height:120px;padding:0;background:transparent;border:0;border-radius:0;color:#111}
 #homeView .connection-footer{visibility:hidden}
 #homeView[data-ready="true"] .loading-dots span{animation:none;opacity:.25}
+#homeOpenBtn::after{content:"轻点进入当前对话";margin-top:-4px;font-size:12px;color:#8a8f99;letter-spacing:.01em}
+@media(prefers-color-scheme:dark){
+  .startup-screen{background:#111318;color:#f2f4f8}
+  .startup-logo{color:#f2f4f8}
+  .loading-dots span{background:#f2f4f8}
+  body.starting{background:#111318}
+  #homeView{background:#111318;color:#f2f4f8}
+  #homeView .panel-icon{color:#a0a6b2}
+  #homeOpenBtn{color:#f2f4f8}
+  #homeOpenBtn::after{color:#8b919c}
+}
 /* Mobile conversation and bottom sheets. */
 :root{
   --bg:#f5f6f8;--card:#fff;--surface-alt:#f0f2f5;--surface-pressed:#e8ebf0;
@@ -156,7 +167,10 @@ svg{flex-shrink:0}
 .context-picker .context-arrow{width:14px;height:14px;color:var(--muted)}
 .context-state{display:flex;align-items:center;flex-shrink:0}
 .toolbar-screen{flex:none;width:44px;height:44px;padding:11px;color:var(--ink)}
-.badge{display:flex;align-items:center;width:6px;min-width:6px;height:20px;font-size:0}
+.badge{display:flex;align-items:center;width:6px;min-width:6px;height:20px;font-size:0;gap:5px}
+.badge[data-tone="warn"],.badge[data-tone="bad"]{width:auto;min-width:0;max-width:120px;height:20px;padding:0 7px;border-radius:999px;font-size:10.5px;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge[data-tone="warn"]{color:var(--warn);background:var(--warn-bg)}
+.badge[data-tone="bad"]{color:var(--danger);background:var(--danger-bg)}
 .badge::before{content:"";width:5px;height:5px;background:var(--muted);border-radius:50%}
 .badge[data-tone="good"]::before{background:#309567}
 .badge[data-tone="warn"]{color:var(--warn)}
@@ -288,8 +302,6 @@ svg{flex-shrink:0}
 #sendEnterBtn{margin-left:auto;background:var(--ink);color:var(--card)}
 
 #sendEnterBtn:disabled{opacity:1;background:var(--surface-pressed);color:var(--muted)}
-#sendEnterBtn:not([data-mode="stop"]) .stop-mark,#sendEnterBtn[data-mode="stop"] .send-arrow{display:none}
-#sendEnterBtn[data-mode="stop"] .stop-mark{fill:currentColor;stroke:none}
 
 .composer-card:focus-within{border-color:var(--muted)}
 
@@ -507,7 +519,7 @@ svg{flex-shrink:0}
 .option-empty{padding:28px 20px;font-size:13px;color:var(--muted);text-align:center}
 .option-error{padding:0 0 12px}
 .option-surface{display:block;width:100%;max-height:55dvh;object-fit:contain;touch-action:none;background:var(--card)}
-.toast{position:fixed;top:var(--notice-top,16px);bottom:auto;left:var(--notice-center,50%);transform:translateX(-50%);z-index:120;display:flex;align-items:center;gap:9px;width:var(--notice-width,max-content);max-width:var(--notice-width,min(520px,calc(100% - 24px)));max-height:30dvh;overflow:auto;border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--card);color:var(--ink);padding:7px 8px 7px 12px;font-size:13px;line-height:1.55}
+.toast{position:fixed;top:var(--notice-top,16px);bottom:auto;left:var(--notice-center,50%);transform:translateX(-50%);z-index:120;display:flex;align-items:center;gap:9px;width:var(--notice-width,max-content);max-width:min(var(--notice-width,520px),calc(100vw - 24px));max-height:30dvh;overflow:auto;border:1px solid var(--line);border-radius:var(--surface-radius);background:var(--card);color:var(--ink);padding:7px 8px 7px 12px;font-size:13px;line-height:1.55}
 .toast #noticeIcon{width:17px;height:17px;flex:none;color:var(--muted)}
 .toast[data-tone="error"] #noticeIcon{color:var(--danger)}
 .toast #noticeText{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
@@ -672,7 +684,8 @@ svg{flex-shrink:0}
           <div class="composer-meta">
             <button class="btn" id="composerOptionsBtn" type="button" aria-label="添加附件"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <button class="composer-model" id="modelPickerBtn" type="button" aria-label="选择模型" aria-haspopup="dialog" aria-controls="optionsPanel" aria-expanded="false"><svg class="icon composer-fast" id="modelFastIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="m13 2-9 12h7l-1 8 10-12h-7Z" fill="currentColor"/></svg><span id="modelPickerLabel">模型</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-            <button class="btn primary" type="button" id="sendEnterBtn" aria-label="发送" title="发送"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="send-arrow" d="M12 19V5m-6 6 6-6 6 6"/><rect class="stop-mark" x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
+            <button class="btn" type="button" id="stopReplyBtn" aria-label="停止当前回复" title="停止当前回复" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/></svg></button>
+            <button class="btn primary" type="button" id="sendEnterBtn" aria-label="发送" title="发送"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
           </div>
         </div>
       </section>
@@ -876,7 +889,7 @@ svg{flex-shrink:0}
     fullscreenBtn: $('fullscreenBtn'), fullscreenExit: $('fullscreenExit'),
     statusText: $('statusText'), gateHint: $('gateHint'), errorLine: $('errorLine'),
     windowSelect: $('windowSelect'), selectBtn: $('selectBtn'), desktopBtn: $('desktopBtn'), desktopTip: $('desktopTip'),
-    message: $('message'), sendEnterBtn: $('sendEnterBtn'),
+    message: $('message'), sendEnterBtn: $('sendEnterBtn'), stopReplyBtn: $('stopReplyBtn'),
     modelPickerBtn:$('modelPickerBtn'),modelPickerLabel:$('modelPickerLabel'),modelFastIcon:$('modelFastIcon'),
     queuedStrip:$('queuedStrip'),queuedList:$('queuedList'),queuePanel:$('queuePanel'),queueHeader:$('queueHeader'),
     queueStatus:$('queueStatus'),queueError:$('queueError'),queueActions:$('queueActions'),queueItems:$('queueItems'),
@@ -1148,7 +1161,8 @@ svg{flex-shrink:0}
     els.toast.hidden=!activeNotice;
     if(!activeNotice){requestAnimationFrame(positionFloatingSurfaces);return;}
     var message=activeNotice.message;
-    if(/暂时无法连接|连接中断|网络已断开|连接超时/.test(message)){
+    if(/暂时无法连接|连接中断|网络已断开|连接超时/.test(message) &&
+        !/Rm|配对|窗口|输入框|权限|电脑/.test(message)){
       message=state.offline?'网络已断开':'连接暂时中断';
     }
     if(els.noticeText.textContent!==message)els.noticeText.textContent=message;
@@ -3181,24 +3195,28 @@ svg{flex-shrink:0}
   }
   function renderComposerAction(){
     var empty=!els.message.value.trim() && !state.phoneFiles.length;
-    var stopping=empty && !!queueStopAction();
-    var busy=stopping ? state.queueBusy : state.pending.sendText;
-    var label=stopping ? (busy?'正在停止回复':'停止当前回复') : (busy?'发送中':'发送');
+    var stop=queueStopAction();
+    var busy=state.pending.sendText;
+    var label=busy?'发送中':'发送';
     var blocked=!state.live || !state.token || state.networkTrouble || state.frozen.active || state.navigationBusy || state.draftBusy || state.optionsBusy || state.pending.sendText;
-    setDisabled(els.sendEnterBtn,blocked || (stopping ? busy || state.queueLoading || !isStatusAllowed(state.status) : empty || !!phoneFileGate()));
-    els.sendEnterBtn.setAttribute('data-mode',stopping?'stop':'send');
+    setDisabled(els.sendEnterBtn,blocked || empty || !!phoneFileGate());
     els.sendEnterBtn.setAttribute('aria-label',label);
     els.sendEnterBtn.setAttribute('title',label);
     els.sendEnterBtn.setAttribute('aria-busy',String(busy));
+    els.stopReplyBtn.hidden=!stop;
+    setDisabled(els.stopReplyBtn,!stop || state.queueBusy || state.queueLoading || !state.live || !isStatusAllowed(state.status));
+    els.stopReplyBtn.setAttribute('aria-busy',String(!!state.queueBusy));
+    els.stopReplyBtn.setAttribute('aria-label',state.queueBusy?'正在停止回复':'停止当前回复');
+    els.stopReplyBtn.setAttribute('title',state.queueBusy?'正在停止回复':'停止当前回复');
   }
   function invokeComposerAction(){
-    if(els.sendEnterBtn.disabled)return;
-    if(els.sendEnterBtn.getAttribute('data-mode')==='stop'){
-      var stop=queueStopAction();
-      if(stop)return invokeQueue(stop,null);
-      return;
-    }
+    if(els.sendEnterBtn.disabled)return false;
     return sendText(true);
+  }
+  function invokeStopAction(){
+    if(els.stopReplyBtn.disabled)return false;
+    var stop=queueStopAction();
+    return stop?invokeQueue(stop,null):false;
   }
   function renderStats(){
     var now = performance.now();
@@ -5664,6 +5682,7 @@ svg{flex-shrink:0}
     els.confirmCancelBtn.addEventListener('click',function(){finishConfirmation(false);});
     els.confirmAcceptBtn.addEventListener('click',function(){finishConfirmation(true);});
     els.sendEnterBtn.addEventListener('click', invokeComposerAction);
+    els.stopReplyBtn.addEventListener('click', invokeStopAction);
     els.attachmentCloseBtn.addEventListener('click',function(){setPanel('');});
     els.attachmentInspectBtn.addEventListener('click',function(){openScreenView();});
     document.addEventListener('click',function(event){

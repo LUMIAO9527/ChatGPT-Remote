@@ -151,7 +151,12 @@ body：手动配对使用 `{"pin": "123456", "name": "手机"}`；扫码使用 `
 
 `kind` 为 `model`、`permission`、`effort`、`tools`、`option`、`configuration`、`upload`、`surface`、`model-list`、`quick`、`reset`、`effort-step` 或 `power-step`。菜单可附带 `category`，条目可带 `label` 和 `description`。`scope` 是当前原生对话标识的摘要，用于核对同一模型面板内陆续读到的选项。两种 step 均带 `level`、`currentLevel` 和 `levelCount`。具体模型的账号配置与原生名称、位置、数量一致时，`power-step` 返回全部已启用档位、`effortKey` 和 `enabled:true`；仅在显式 invoke 时重新核对配置并提交。否则返回当前项 `enabled:false` 与简短 `powerNotice`，由网页保留只读轨道和电脑画面入口。`configuration` 不纳入模型列表。目录读取不试切档位。上传条目由手机打开自身文件选择器。菜单目录只在内存中保留，最多八份；账号标识与凭据不传给手机。
 
-当前窗口出现可识别的审批或选择弹窗时，`GET /api/composer` 返回 `category: "prompt"` 和 `prompt: {title, text, approval, truncated}`，对话快照也可附带同一份目录。选择使用 `composer/invoke` 及这份目录的 `optionsKey` 和 `targetId`。服务端核对当前窗口、会话、弹窗摘要与按钮，提交后重新读取。手机收起弹层只改变本地界面。
+当前窗口出现可识别的审批或选择弹窗时，`GET /api/composer` 返回 `category: "prompt"` 和
+`prompt: {title, text, approval, truncated, kind, actions[]}`，对话快照也可附带同一份目录。
+`kind` 为 `approval` / `questionnaire` / `choice`；`actions[]` 每项为
+`{id, label, style, enabled, selected?, description?}`，`style` 为 `primary` / `danger` / `option` / `default`。
+动作 `id` 与原生条目一致，选择仍使用 `composer/invoke` 及这份目录的 `optionsKey` 和 `targetId`；
+客户端按 `style` 渲染即可，不需要理解按钮文字或位置。服务端核对当前窗口、会话、弹窗摘要与按钮，提交后重新读取。手机收起弹层只改变本地界面。
 
 ### POST /api/uploads、/api/uploads/attach、/api/uploads/status、/api/uploads/discard
 
