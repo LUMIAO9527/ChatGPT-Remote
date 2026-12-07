@@ -105,6 +105,7 @@ if ($Action -eq 'start') {
     $start.Environment['CODEX_ELECTRON_USER_DATA_PATH'] = $desktopProfile
     $start.Environment['CODEX_SQLITE_HOME'] = Join-Path $profileRoot 'sqlite'
     $start.Environment['CODEX_CLI_PATH'] = $adapter
+    $start.Environment['CODEX_TPP_LOCAL_EXECUTOR_CLI_PATH'] = $runtime
     $start.Environment['CHATGPT_REMOTE_DESKTOP_HOST_CONFIG'] = $hostConfig
     $start.Environment['TEMP'] = Join-Path $profileRoot 'temp'
     $start.Environment['TMP'] = $start.Environment['TEMP']
