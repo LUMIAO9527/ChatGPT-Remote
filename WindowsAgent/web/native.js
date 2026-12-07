@@ -282,6 +282,7 @@
     nearBottom(){const el=$('nativeChat');return el.scrollHeight-el.scrollTop-el.clientHeight<90;}
     latest(){requestAnimationFrame(()=>{$('nativeChat').scrollTop=$('nativeChat').scrollHeight;$('nativeLatest').hidden=true;});}
     renderMessages(forceBottom=false){const follow=forceBottom||this.nearBottom(),container=$('nativeMessages'),used=new Set();
+      const ordered = [];
       for(const item of this.items){if(!item?.id)continue;const type=item.type;const user=type==='userMessage',answer=type==='agentMessage';const content=item.text||itemText(item);if(!content&&(user||answer))continue;
         if(!user&&!answer&&!['reasoning','commandExecution','fileChange','mcpToolCall','webSearch','dynamicToolCall'].includes(type))continue;
         used.add(item.id);let record=this.itemNodes.get(item.id);if(!record){const article=node('article','m-message');article.dataset.role=user?'user':'assistant';article.dataset.itemId=item.id;record={element:article,signature:''};this.itemNodes.set(item.id,record);}
@@ -289,9 +290,20 @@
         let restoreTool=null;
         if(record.signature!==signature){const previousTool=record.element.querySelector('details.m-tool'),previousOutput=previousTool?.querySelector('pre'),toolState=previousTool?{open:previousTool.open,top:previousOutput?.scrollTop||0,left:previousOutput?.scrollLeft||0}:null;record.signature=signature;record.element.replaceChildren();if(user||answer){const body=node('div','m-message-body');if(user)body.textContent=content;else renderMarkdown(body,content,t=>this.copy(t));record.element.append(body);if(answer&&!item.streaming){const actions=node('div','m-message-actions'),copy=button('','m-icon-button',()=>this.copy(content));copy.setAttribute('aria-label','复制回复');copy.append(icon('copy'));actions.append(copy);record.element.append(actions);}}
           else {const details=node('details','m-tool'),summary=node('summary');summary.append(icon(type==='reasoning'?'spark':'code'),node('span','',toolSummary(item)));const output=content||text(item.aggregatedOutput)||text(item.command)||(Array.isArray(item.changes)?item.changes.map(change=>text(change.path)+(text(change.diff)?'\n'+change.diff:'')).join('\n\n'):'')||text(item.tool)||'操作详情由电脑提供',outputNode=node('pre','',output);details.open=!!toolState?.open;details.append(summary,outputNode);record.element.append(details);if(toolState)restoreTool={element:outputNode,...toolState};}
-        }container.append(record.element);if(restoreTool){restoreTool.element.scrollTop=restoreTool.top;restoreTool.element.scrollLeft=restoreTool.left;}
+        }
+        ordered.push({element:record.element,restoreTool});
       }
       for(const [id,record] of this.itemNodes){if(!used.has(id)){record.element.remove();this.itemNodes.delete(id);}}
+      // Keep unchanged articles attached so streaming preserves selection and focus.
+      let next = container.firstElementChild;
+      for (const {element,restoreTool} of ordered) {
+        if (element === next) next = next.nextElementSibling;
+        else container.insertBefore(element,next);
+        if (restoreTool) {
+          restoreTool.element.scrollTop = restoreTool.top;
+          restoreTool.element.scrollLeft = restoreTool.left;
+        }
+      }
       container.querySelectorAll('[data-pending]').forEach(el=>el.remove());const pending=this.pending.get(this.thread?.id||'new');if(pending){const article=node('article','m-message');article.dataset.role='user';article.dataset.pending='true';article.append(node('div','m-message-body',pending.text));const delivery=node('div','m-delivery',pending.state==='unknown'?'正在确认是否已送达':pending.state==='rejected'?'未能发送':pending.state==='acknowledged'?'已发送，正在同步对话':'正在发送…');if(pending.state==='unknown')delivery.append(button('核对状态','',()=>this.reconcile(pending)));if(pending.state==='rejected')delivery.append(button('放回输入框','',()=>{const input=$('nativeMessage');if(input.value.trim()!==pending.text)input.value=pending.text+(input.value?'\n\n'+input.value:'');this.pending.delete(pending.threadId);this.savePending();this.draftSave();this.resizeComposer();this.renderMessages();}));article.append(delivery);container.append(article);}
       $('nativeOlder').hidden=!this.itemCursor;$('nativeWorking').hidden=!this.activeTurn;$('nativeEmpty').hidden=!!this.thread||!!pending;$('nativeThreadTitle').textContent=this.thread?threadTitle(this.thread):'';this.renderComposer();if(follow)this.latest();
     }
@@ -349,6 +361,7 @@
     }
     applyEvent(event,context,view){if(!this.same(context)||view!==this.view)return;const p=event.data||{},type=event.type,thread=this.thread?.id;
       if(Number.isFinite(event.seq)&&event.seq<=(this.seenEvents.get(thread)||0))return;
+      let followApproval = false;
       if(type==='item/started'||type==='item/completed'){
         const item=this.normalizeItem({item:p.item||{},turnId:p.turnId}),old=this.items.find(i=>i.id===item.id);
         if(item.id!=='unknown-item'){
@@ -364,13 +377,18 @@
       }
       else if(type==='turn/started'){this.activeTurn=p.turn?.id||p.turnId||this.activeTurn;}
       else if(type==='turn/completed'){if(!this.activeTurn||this.activeTurn===(p.turn?.id||p.turnId))this.activeTurn=null;this.stopPending=false;this.items.forEach(i=>{if(i.turnId===(p.turn?.id||p.turnId))i.streaming=false;});this.refreshItems().catch(()=>{});}
-      else if(type==='approval_requested'){const previous=this.approvals.get(p.requestId);this.approvals.set(p.requestId,{...p,state:previous?.state||'waiting'});this.renderApprovals();}
+      else if (type === 'approval_requested') {
+        const previous = this.approvals.get(p.requestId);
+        followApproval = !previous && this.nearBottom();
+        this.approvals.set(p.requestId,{...p,state:previous?.state||'waiting'});
+        this.renderApprovals();
+      }
       else if(type==='approval_resolved'){const approval=this.approvals.get(p.requestId);if(approval){approval.state='resolved';this.renderApprovals();}}
       else if(type==='command_receipt'){const pending=this.pending.get(p.threadId||this.thread?.id);if(pending?.commandId===p.commandId)this.applyReceipt(pending,p);}
       else if(type==='native_request_required'){this.banner('有一步操作需要在电脑上继续。');}
       else if(type==='thread/name/updated'&&p.name){this.thread.name=p.name;}
       if(Number.isFinite(event.seq))this.seenEvents.set(thread,event.seq);if(event.cursor){this.cursor=event.cursor;this.cursors.set(thread,event.cursor);}
-      this.renderMessages();
+      this.renderMessages(followApproval);
     }
     async resync(){if(this.resyncing||!this.thread)return;this.resyncing=true;const context=this.context();this.banner('正在同步最新对话…');const thread=this.thread;try{await this.openThread(thread,{resync:true});if(this.same(context)&&this.connected)this.banner('');}finally{if(this.same(context))this.resyncing=false;}}
     async command(operation,payload,threadId,context=this.context(),commandId=uniqueId()) {return this.api('/v1/commands',{method:'POST',scoped:false,body:{commandId,hostId:context.hostId,accountScope:context.scope,...(threadId?{threadId}:{}),operation,payload}});}

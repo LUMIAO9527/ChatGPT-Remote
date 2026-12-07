@@ -198,3 +198,57 @@ test('approval replay does not downgrade an already submitted authoritative snap
   assert.equal(app.approvals.get('approval-a')?.state,'response_written');
   app.disconnectStream();
 });
+
+test('a new approval follows the bottom only for a reader already at the latest message', t => {
+  const {app,element}=fixture(t), follows=[];
+  app.thread={id:'thread-a'};
+  app.renderMessages=forceBottom=>follows.push(forceBottom);
+  const chat=element('nativeChat');
+  chat.scrollHeight=600;
+  chat.scrollTop=500;
+  app.renderApprovals=()=>{chat.scrollHeight+=300;};
+
+  const approval=requestId=>({type:'approval_requested',data:{requestId,decisions:['accept','decline']}});
+  app.applyEvent(approval('first'),app.context(),app.view);
+  chat.scrollTop=chat.scrollHeight-chat.clientHeight;
+  app.applyEvent(approval('first'),app.context(),app.view);
+  chat.scrollTop=0;
+  app.applyEvent(approval('second'),app.context(),app.view);
+
+  assert.deepEqual(follows,[true,false,false]);
+});
+
+test('rendering keeps existing articles attached when older items are prepended', t => {
+  const {app,element}=fixture(t);
+  const container=element('nativeMessages'), children=[], inserted=[];
+  app.nearBottom=()=>false;
+  Object.defineProperty(container,'firstElementChild',{get:()=>children[0]||null});
+  container.querySelectorAll=()=>[];
+  container.append=()=>assert.fail('An existing article was appended again');
+  container.insertBefore=(article,reference)=>{
+    assert.ok(!children.includes(article),'An unchanged article was moved');
+    inserted.push(article.id);
+    children.splice(reference ? children.indexOf(reference) : children.length,0,article);
+  };
+
+  function message(id) {
+    const article={id};
+    Object.defineProperty(article,'nextElementSibling',{
+      get:()=>children[children.indexOf(article)+1]||null,
+    });
+    app.itemNodes.set(id,{
+      element:article,
+      signature:JSON.stringify(['userMessage',id,null,null,null,null,null]),
+    });
+    return {id,type:'userMessage',text:id};
+  }
+
+  app.items=[message('visible-1'),message('visible-2')];
+  app.items.forEach(({id})=>children.push(app.itemNodes.get(id).element));
+  NativeApp.prototype.renderMessages.call(app);
+  app.items.unshift(message('older'));
+  NativeApp.prototype.renderMessages.call(app);
+
+  assert.deepEqual(inserted,['older']);
+  assert.deepEqual(children.map(article=>article.id),['older','visible-1','visible-2']);
+});
