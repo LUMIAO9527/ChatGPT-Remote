@@ -16,6 +16,8 @@ import sys
 from typing import Any
 from urllib.parse import urlsplit
 
+from app_version import APP_VERSION
+
 
 HERE = Path(__file__).resolve().parent
 SERVER = HERE / "native_server.py"
@@ -151,8 +153,9 @@ def server_command(config: dict[str, Any], action: str, *, follow_account: bool 
     """Build an argv list, never a shell command or arbitrary engine command."""
     if action not in ("serve", "status", "pair"):
         raise ConfigError("Unsupported server action")
-    command = [sys.executable, "-B", str(SERVER), action,
-               "--data-dir", config["dataDir"]]
+    command = ([sys.executable, "--server"] if getattr(sys, "frozen", False)
+               else [sys.executable, "-B", str(SERVER)])
+    command.extend([action, "--data-dir", config["dataDir"]])
     if action == "serve":
         if "endpoint" in config:
             command.extend(["--endpoint", config["endpoint"]])
@@ -218,10 +221,16 @@ def run_child(command: list[str]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    packaged = getattr(sys, "frozen", False)
+    if packaged and argv[:1] == ["--server"]:
+        from native_server import main as server_main
+        return server_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", nargs="?", default="plan", choices=("example", "plan", "start", "status", "pair"))
     parser.add_argument("--config", type=Path, help="Explicit local configuration JSON")
     parser.add_argument("--follow-account", action="store_true", help="Pair this phone to follow future account changes (pair only)")
+    parser.add_argument("--version", action="version", version=APP_VERSION)
     args = parser.parse_args(argv)
     if args.follow_account and args.action != "pair":
         parser.error("--follow-account is only valid with pair")
@@ -237,12 +246,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if sys.version_info < (3, 11):
             raise ConfigError("Running the native bridge requires Python 3.11 or newer")
-        if getattr(sys, "frozen", False):
-            raise ConfigError("Use a Python 3.11+ source checkout; this launcher is not a packaged executable role")
+        action = "serve" if args.action == "start" else args.action
+        command = server_command(config, action, follow_account=args.follow_account)
+        if packaged:
+            from native_server import main as server_main
+            return server_main(command[2:])
         if not SERVER.is_file():
             raise ConfigError("native_server.py is missing from this checkout")
-        action = "serve" if args.action == "start" else args.action
-        return run_child(server_command(config, action, follow_account=args.follow_account))
+        return run_child(command)
     except (ConfigError, OSError) as exc:
         print(json.dumps({"error": str(exc) if isinstance(exc, ConfigError) else "Could not start the bridge process"}), file=sys.stderr)
         return 2

@@ -141,6 +141,16 @@ class LauncherTests(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertEqual(command[:4], [sys.executable, "-B", str(launcher.SERVER), "serve"])
 
+    def test_packaged_start_uses_bundled_server_without_spawning_python(self):
+        path = self.write_config(self.config())
+        with patch.object(sys, "frozen", True, create=True), patch("native_server.main", return_value=7) as serve:
+            with patch.object(launcher, "run_child") as run:
+                self.assertEqual(launcher.main(["start", "--config", str(path)]), 7)
+            command = launcher.build_plan(launcher.load_config(path))["commands"]["serve"]
+        run.assert_not_called()
+        self.assertEqual(command[:3], [sys.executable, "--server", "serve"])
+        serve.assert_called_once_with(command[2:])
+
     def test_config_error_does_not_echo_embedded_url_credentials(self):
         path = self.write_config(self.config(endpoint="wss://synthetic-secret@host.example/"))
         error = io.StringIO()

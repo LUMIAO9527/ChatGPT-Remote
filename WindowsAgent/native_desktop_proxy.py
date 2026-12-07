@@ -246,7 +246,7 @@ class OutputPipe:
             self.pending.put_nowait(None)
 
 
-async def relay(config: dict[str, Any]) -> None:
+async def relay(config: dict[str, Any], *, bearer_token: str | None = None) -> None:
     session = upstream = None
     incoming = outgoing = None
     tasks = []
@@ -255,7 +255,7 @@ async def relay(config: dict[str, Any]) -> None:
             upstream = await ProxyWebSocket.connect([
                 config["realCodexBinary"], "app-server", "proxy", "--sock", config["proxySocket"]])
         else:
-            headers = {}
+            headers = {"Authorization": "Bearer " + bearer_token} if bearer_token else {}
             if "nativeTokenFile" in config:
                 token_file = Path(config["nativeTokenFile"])
                 if token_file.is_symlink() or token_file.stat().st_size > 65536:
