@@ -4,11 +4,11 @@
 
 通过手机浏览器连接电脑上的 ChatGPT，继续查看对话、发送消息和操作窗口。电脑端提供 **ChatGPT Remote 本地插件**，本机服务负责手机连接。
 
-## 当前开发分支：手机网页与原生协议连接
+## Windows 原生试用版
 
-`codex/windows-mobile-v3` 在 2.4.2 基线上增加了手机网页改版，以及显式接入**已有 app-server** 的原生 HTTP/SSE 服务。网页采用悬浮胶囊顶栏、可展开输入框、对话抽屉、底部配置面板、真实模型与思考强度目录，并处理流式消息、断线恢复和账号隔离。
+官方 ChatGPT 桌面通过启动适配器运行 Codex app-server，浏览器经 HTTP/SSE 连接同一个运行时。默认入口为 8766。在独立 Windows 桌面配置上已验证当前账号的模型、历史、增量、停止、并发会话和审批恢复。
 
-现有插件使用 8765 兼容服务。原生入口默认 8766，连接明确配置的 app-server。独立 Windows 桌面配置已通过启动适配器共用 app-server，验证了相同会话 ID 和 MXC 就绪状态。真实账号下的增量、停止、手机配对和安装升级仍待验收。原生入口面向 app-server 提供的会话能力。
+- [试用包安装、配对和更新](docs/WINDOWS-NATIVE-PREVIEW.md)
 
 - [Windows 诊断与原生启动](docs/WINDOWS-NATIVE-DIAGNOSTICS.md)
 - [2026-12-07 本机连接验收](docs/WINDOWS-VALIDATION-2026-12-07.md)
