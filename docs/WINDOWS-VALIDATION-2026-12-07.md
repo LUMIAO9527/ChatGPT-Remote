@@ -2,7 +2,24 @@
 
 在 Windows 11 专业版 x64，内核构建 26200 上验收。官方 ChatGPT 的 MSIX 版本为 `26.1201.5006.0`，包内应用版本为 `26.1201.41126`，实际桌面子进程使用的 CLI 为 `codex-cli 0.174.0-alpha.17`。
 
-## 同一运行时
+## 通过桌面启动适配器共用运行时
+
+在独立、未登录的 Windows 桌面配置中，官方 MSIX 实测接受进程级 `CODEX_CLI_PATH`。桌面先调用原生 CLI 的启动 OAuth 或策略读取，再启动会话服务。实验适配器将这些启动调用原样交给官方 CLI。会话服务保留桌面传入的 Code Mode 和 analytics 参数，使用一个带令牌的本地回环 WebSocket，桌面的 JSONL 由包内 wrapper 转发。
+
+| 实验项目 | 状态 | 观察 |
+| --- | --- | --- |
+| 官方桌面连接受控 app-server | PASS | 桌面在 WebSocket 上收到自己的 `initialize` 回执，并继续发出 `account/read`。 |
+| 第二个原生客户端操作同一进程 | PASS | 第二连接创建一条临时会话，桌面连接收到 `thread/started`，两个会话 ID 完全匹配。 |
+| MXC 沙箱就绪 | PASS | 空配置返回 `notConfigured`。在独立配置中显式启用 `windows.sandbox = "mxc"` 后，共用运行时的 `windowsSandbox/readiness` 返回 `ready`。 |
+| 原生网页桥接到该运行时 | PASS | 实际网页 HTTP 200，`/v1/health` 到达上游账号读取阶段并报告 `account_identity_unavailable`。 |
+| 登录账号后的手机配对、真实增量和停止 | NOT RUN | 隔离桌面未登录，配对接口返回 503，模型回合为 0。 |
+| 实际账号的 Windows 权限、MCP 与审批等价性 | NOT RUN | Override 路径未传入注册核心和沙箱包身份变量。MXC 的就绪状态已测，账号环境和真实工具审批待测。 |
+
+这条路线的实现位置是 Windows 桌面的启动适配器。桌面和浏览器继续使用各自的客户端协议，两个连接把会话与任务操作交给同一个官方 app-server。下一轮从隔离桌面正常登录，先完成真实模型增量、精确停止和双会话验收，达到发布门槛后再接插件生命周期和安装器。
+
+脱敏证据在 `_wip/AUTO_20261207NativeDevkit/evidence/` 下的 `desktop-launch-preflight.json`、`desktop-shared-runtime-confirmation.json`、`desktop-shared-runtime-mxc.json` 和 `desktop-shared-runtime-v1.json`。
+
+## 附着已运行的默认桌面
 
 桌面有一个活动 app-server 子进程，经默认 stdio 接入，无 TCP listener。该 Windows 安装包的桌面宿主代码把本地共享 daemon 分支限定在非 Windows 平台。原来安装的另一套 daemon CLI 为 `0.164.0`。使用官方 CLI 访问其控制 socket 时，`app-server daemon version` 退出码为 1，系统返回 10061。
 

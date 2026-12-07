@@ -8,7 +8,7 @@
 
 `codex/windows-mobile-v3` 在 2.4.2 基线上增加了手机网页改版，以及显式接入**已有 app-server** 的原生 HTTP/SSE 服务。网页采用悬浮胶囊顶栏、可展开输入框、对话抽屉、底部配置面板、真实模型与思考强度目录，并处理流式消息、断线恢复和账号隔离。
 
-现有插件仍使用 8765 兼容服务；新入口默认 8766，需按本机证据配置已有端点后启动。**本分支尚未完成 Windows GUI 共用运行时、真实手机性能和安装包验收，不能当作已发布的 3.0 成品。** `sharedDesktopVerified` 当前保持 false。当前原生入口主要面向 app-server 提供的会话能力，普通 ChatGPT 云聊天、语音、附件等覆盖范围需分别验证。
+现有插件使用 8765 兼容服务。原生入口默认 8766，连接明确配置的 app-server。独立 Windows 桌面配置已通过启动适配器共用 app-server，验证了相同会话 ID 和 MXC 就绪状态。真实账号下的增量、停止、手机配对和安装升级仍待验收。原生入口面向 app-server 提供的会话能力。
 
 - [Windows 诊断与原生启动](docs/WINDOWS-NATIVE-DIAGNOSTICS.md)
 - [2026-12-07 本机连接验收](docs/WINDOWS-VALIDATION-2026-12-07.md)

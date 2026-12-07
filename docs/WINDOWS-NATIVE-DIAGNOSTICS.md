@@ -169,6 +169,8 @@ py -3 .\WindowsAgent\native_launcher.py pair --follow-account --config "$env:LOC
 
 ## 7. 桌面 JSONL wrapper：已提供转换器，入口仍须在 Windows 验证
 
+本机后续在独立 Windows 配置中实测了 `CODEX_CLI_PATH`、OAuth 启动转发和同一 app-server 的双连接。试验保留原始启动参数，真实账号与生产安装待验。 [Windows 原生连接验收](WINDOWS-VALIDATION-2026-12-07.md#通过桌面启动适配器共用运行时)
+
 公开下载的 Linux 桌面包 `26.1201.41126` / native `0.174.0-alpha.17` 的 `.vite/build/app-server-host.js` 显示：
 
 - 该包的共享 daemon 分支显式排除 `win32`，还要求 local host、没有额外 config overrides、特定启用开关、没有 force-CLI 和 runtime override。
