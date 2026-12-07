@@ -10,6 +10,8 @@ Windows 原生桥的 `plan` 选择官方字节代理。实际 `start` 后，`127
 
 从这台机器的官方 CLI 生成的 schema 包含 `thread/list`、`thread/items/list`、`model/list`、`turn/start`、`turn/steer` 和 `turn/interrupt`。桌面自带的 Codex 工具实际读取了当前聊天的用户消息、助手消息、模型与推理强度。外部桥的账号、模型目录与活动轮次验证需要当前桌面提供可访问的传输入口。普通 ChatGPT 云聊的外部接入范围未确认。 [Codex App Server](https://learn.chatgpt.com/docs/app-server)
 
+开发分支已合入上游 `fa54ede` 的 `/api/v2` 只读会话接口。该接口通过自己的 CLI stdio 进程读取已保存的 Codex 历史。上游记录了先前的成功样本。本轮从当前执行环境启动独立 CLI 时，初始化前进程以退出码 1 结束，Windows 返回 5（Access denied）。本次可用的真实读取证据来自桌面自带的 Codex 工具。 [结构化历史接口](STRUCTURED.md)
+
 本机 CLI 的 `queue` 支持向已有 Codex 会话的队列添加文本，沿用会话模型。其 `--resume` 依赖运行中的 daemon 或指定的 app-server。官方 `remote-control` 管理 CLI daemon，官方 ChatGPT 手机连接由桌面应用配对。当前验收范围是浏览器桥接到正在运行的 Windows 桌面实例。 [CLI 开发命令](https://learn.chatgpt.com/docs/developer-commands) · [官方远程连接](https://learn.chatgpt.com/docs/remote-connections)
 
 ## 验收结果
@@ -17,11 +19,12 @@ Windows 原生桥的 `plan` 选择官方字节代理。实际 `start` 后，`127
 | 项目 | 状态 | 证据 |
 | --- | --- | --- |
 | 开发包及补丁 | PASS | 30 个 SHA-256 校验值通过。基线 `20464322858c8d96147710c40c14be4941077e2e`，补丁树 `7c32c4a342cb870590646593c421af3e83bfbb55`。 |
-| Windows 回归 | PASS | Python 452 通过、16 跳过、0 失败。原生子集 103 通过、3 跳过。网页 262 通过、0 失败。现有兼容插件测试所需的构建在隔离测试副本中完成。 |
+| Windows 回归 | PASS | 合入上游后 Python 460 通过、16 跳过、0 失败。原生子集 103 通过、3 跳过。网页 262 通过、0 失败。现有兼容插件测试所需的构建在隔离测试副本中完成。 |
 | 原生服务启动和退出 | PASS | 已实测原生命令的 `plan`、`start`、`status` 和 Ctrl+C。 |
 | 附着当前官方 Windows 桌面 | FAIL | 桌面使用 stdio。现有控制 socket 返回 10061。 |
 | 手机配对到真实桌面 | FAIL | `account_identity_unavailable`，未签发票据。 |
 | 当前聊天原生读回 | PASS | 桌面自带的 Codex 工具读回本聊天的消息和已选模型。 |
+| `/api/v2` 的独立历史进程 | FAIL | 当前执行环境中 `0.164.0` 的 stdio 子进程在初始化前退出，Windows 错误 5。 |
 | 外部桥读取真实会话、消息、可用模型 | NOT RUN | 主机身份和当前账号未进入连接态。 |
 | 桌面增量、手机停止、桌面同步、两端独立会话 | NOT RUN | 需要同一活动 Windows 运行时及真实手机配对。 |
 | 真实账号切换、真实审批、断线恢复与模型首字 | NOT RUN | 涉及真实运行时的验收待接入。 |
@@ -37,11 +40,12 @@ Windows 原生桥的 `plan` 选择官方字节代理。实际 `start` 后，`127
 在 worktree 根目录使用具备 `WindowsAgent/requirements-native.txt` 依赖的 Python。配置格式和字段见 [Windows 诊断与原生启动](WINDOWS-NATIVE-DIAGNOSTICS.md)。
 
 ```powershell
-python -B .\WindowsAgent\native_launcher.py plan --config <已有端点的配置文件>
-python -B .\WindowsAgent\native_launcher.py start --config <已有端点的配置文件>
+$configPath = Join-Path $env:LOCALAPPDATA 'ChatGPT-Remote\native\native-bridge.json'
+python -B .\WindowsAgent\native_launcher.py plan --config $configPath
+python -B .\WindowsAgent\native_launcher.py start --config $configPath
 ```
 
-另开终端可用同一配置运行 `status`。真实模型和账号进入连接态后，`pair --follow-account --config <配置文件>` 签发一次性手机入口。使用 Ctrl+C 停止前台服务。本机实测没有可用的真实手机配对入口。
+另开终端可用同一配置运行 `status`。运行时连接且账号身份就绪后，`pair --follow-account --config $configPath` 签发一次性手机入口。使用 Ctrl+C 停止前台服务。本机实测没有可用的真实手机配对入口。
 
 合成验收入口由 `python -B .\tools\serve_native_fixture.py` 启动。浏览器地址为 `http://127.0.0.1:4174/__fixture`。在鸿蒙测试设备建立同端口 HDC 反向转发后，可从该设备的浏览器访问。测试服务已结束。
 
