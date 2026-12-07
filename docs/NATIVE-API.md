@@ -6,6 +6,8 @@
 
 原生服务默认 `127.0.0.1:8766`，页面、脚本和接口同源。旧 `agent.py` 服务默认 8765，仍使用 `/api/*`，与本文件不同。通过 HTTPS 反向代理使用时设置 `--public-url`；代理要保留流式响应，关闭缓存/缓冲。手机端无需 OpenAI 密钥。
 
+包装后的 NX 原生桥支持 `POST /v1/uploads?hostId=…&accountScope=…&name=…`。上传请求使用设备凭据，文件作为 HTTP 请求体发送。拿到 `attachment.id` 后可把它加入 `turn.start` 或 `turn.steer` 的 `payload.attachmentIds`。图片作为 app-server 的 `localImage` 输入，其他文件以电脑上的附件路径交给当前会话读取。每个文件最大 20 MB，每条消息最多 8 个附件。
+
 `attachmentMode: existing-runtime` 表示桥附加到已有运行时；`sharedDesktopVerified: false` 表示尚未取得实际 Windows GUI 共用实例的证据。这两个字段不能互相替代。
 
 `--proxy-binary` / `--proxy-socket` 只启动官方字节代理来连接已有 socket，不启动另一个 app-server；桥关闭时只回收自己拥有的代理子进程。代理握手、协议读取和合成多客户端测试通过，也不能证明它连接的是当前 Windows ChatGPT 窗口使用的同一实例。当前实现始终返回 `sharedDesktopVerified: false`，没有配置开关可将其改成已验证。实验性的桌面 stdio 代理同样受此证据边界约束。

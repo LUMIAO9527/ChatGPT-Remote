@@ -22,6 +22,8 @@
     check:'<path d="m5 12 4 4L19 6"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/>',
     shield:'<path d="m12 3 8 3v6c0 4-5 7-8 9-3-2-8-5-8-9V6Z"/><path d="m8 12 3 3 5-6"/>',
     code:'<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>',
+    camera:'<path d="M4 6h4l2-3h4l2 3h4a1 1 0 0 1 1 1v12H3V7a1 1 0 0 1 1-1Z"/><circle cx="12" cy="12" r="3.5"/>',
+    image:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m4 17 5-5 4 4 3-3 5 5"/><circle cx="15.5" cy="8.5" r="1.5"/>',
     paperclip:'<path d="m8 13 7-7a3 3 0 0 1 4 4L9 20a5 5 0 0 1-7-7L13 2"/>',
     refresh:'<path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6m-5 4a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/>'
   };
@@ -112,6 +114,7 @@
     runtime_or_account_unavailable:'电脑暂时无法连接，请确认应用已打开。',upstream_unavailable:'电脑暂时没有响应，请稍后重试。',thread_not_authorized:'当前账号无法打开这段对话，请重新选择。',
     approval_expired:'这个操作已经处理，请查看最新进度。',approval_already_attempted:'这个确认已经提交，正在等待电脑处理。',thread_dispatch_pending:'上一条消息还在核对，请稍等。',
     invalid_or_foreign_cursor:'需要重新同步这段对话。',resync_required:'正在重新同步对话。',upstream_rpc_error:'电脑未能完成这次操作，请检查电脑上的状态。',
+    attachment_unavailable:'附件已失效，请重新添加。',attachment_too_large:'单个附件最大 20 MB。',attachment_storage_full:'电脑的附件空间已满。',
     command_conflict:'这条操作的状态发生变化，请重新打开对话。',native_request_required:'这一步需要在电脑上继续。'
   };
   function explain(error) {return ERRORS[error?.code]||'连接暂时中断，你的草稿仍保留在这台手机上。';}
@@ -123,6 +126,7 @@
       this.token='';this.device=null;this.host=null;this.scope='';this.epoch=0;this.view=0;
       this.threads=[];this.threadCursor=null;this.thread=null;this.items=[];this.itemNodes=new Map();this.itemCursor=null;this.activeTurn=null;
       this.cursors=new Map();this.seenEvents=new Map();this.itemVersions=new Map();this.snapshotItems=new Set();this.snapshotTimer=null;this.refreshRevision=0;
+      this.fileDrafts=new Map();
       this.approvals=new Map();this.pending=new Map();this.models=[];this.selectedModel='';this.selectedEffort='';this.modelCursor=null;
       this.connected=false;this.hydrating=false;this.eventBuffer=[];this.stream=null;this.streamReady=false;this.cursor='';this.retryTimer=null;
       this.panel='';this.panelOpener=null;this.draftCwd='';this.creating=false;this.toastTimer=null;this.threadLoading=false;this.connectionAttempt=0;
@@ -133,7 +137,7 @@
     draftKey(thread=this.thread?.id){return 'cgr.native.draft.v1:'+this.host?.hostId+':'+this.scope+':'+(thread||'new');}
     selectedKey(){return 'cgr.native.selected.v1:'+this.host?.hostId+':'+this.scope;}
     pendingKey(){return 'cgr.native.pending.v1:'+this.host?.hostId+':'+this.scope+':'+this.device?.deviceId;}
-    savePending(){if(this.preview||!this.scope)return;const rows=Array.from(this.pending.values()).map(p=>({commandId:p.commandId,threadId:p.threadId,text:p.text,state:p.state,operation:p.operation,turnId:p.turnId,clientMessageId:p.clientMessageId}));storeSet(this.pendingKey(),JSON.stringify(rows));}
+    savePending(){if(this.preview||!this.scope)return;const rows=Array.from(this.pending.values()).map(p=>({commandId:p.commandId,threadId:p.threadId,text:p.text,state:p.state,operation:p.operation,turnId:p.turnId,clientMessageId:p.clientMessageId,files:p.files}));storeSet(this.pendingKey(),JSON.stringify(rows));}
     restorePending(){if(this.preview||this.pending.size)return;try{const rows=JSON.parse(storeGet(this.pendingKey())||'[]');for(const p of rows){if(typeof p.commandId==='string'&&typeof p.threadId==='string'&&typeof p.text==='string'&&['turn.start','turn.steer','thread.create'].includes(p.operation))this.pending.set(p.threadId,{...p,state:p.state==='rejected'?'rejected':'unknown',context:this.context()});}}catch(_){}}
     draftSave(){if(!this.preview&&this.scope)storeSet(this.draftKey(),$('nativeMessage').value);}
     draftRestore(){ $('nativeMessage').value=this.preview?'':storeGet(this.draftKey())||'';this.resizeComposer();}
@@ -142,10 +146,10 @@
       const context=options.context||this.context(),url=new URL(path,location.origin);
       if(options.scoped!==false){url.searchParams.set('hostId',context.hostId||'');url.searchParams.set('accountScope',context.scope);}
       Object.entries(options.query||{}).forEach(([k,v])=>{if(v!==null&&v!==undefined&&v!=='')url.searchParams.set(k,String(v));});
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),options.method==='POST'?70000:14000);
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),options.file?120000:options.method==='POST'?70000:14000);
       try {
         const headers={};if(this.token)headers.Authorization='Bearer '+this.token;if(options.body)headers['Content-Type']='application/json';
-        const response=await fetch(url,{method:options.method||'GET',headers,body:options.body?JSON.stringify(options.body):undefined,signal:controller.signal,cache:'no-store',credentials:'omit'});
+        const response=await fetch(url,{method:options.method||'GET',headers,body:options.file??(options.body?JSON.stringify(options.body):undefined),signal:controller.signal,cache:'no-store',credentials:'omit'});
         let result;try{result=await response.json();}catch(_){throw new ApiError('invalid_response',response.status);}
         if(!response.ok||result.ok===false)throw new ApiError(result.code||'request_failed',response.status);
         return result;
@@ -219,7 +223,7 @@
     }
     resetContext(){
       this.epoch++;this.view++;this.disconnectStream();this.closePanel(false,false);clearTimeout(this.snapshotTimer);clearTimeout(this.retryTimer);this.snapshotTimer=null;
-      this.thread=null;this.items=[];this.itemNodes.clear();this.pending.clear();this.approvals.clear();this.models=[];this.selectedModel='';this.selectedEffort='';this.threads=[];this.activeTurn=null;
+      this.thread=null;this.items=[];this.itemNodes.clear();this.pending.clear();this.fileDrafts.clear();this.approvals.clear();this.models=[];this.selectedModel='';this.selectedEffort='';this.threads=[];this.activeTurn=null;
       this.cursors.clear();this.seenEvents.clear();this.itemVersions.clear();this.snapshotItems.clear();this.cursor='';this.eventBuffer=[];
       this.creating=false;this.hydrating=false;this.resyncing=false;this.stopPending=false;this.threadLoading=false;this.draftCwd='';this.connected=false;this.scope='';this.host=null;
       $('nativeMessages').replaceChildren();$('nativeMessage').value='';this.renderApprovals();
@@ -319,16 +323,109 @@
           restoreTool.element.scrollLeft = restoreTool.left;
         }
       }
-      container.querySelectorAll('[data-pending]').forEach(el=>el.remove());const pending=this.pending.get(this.thread?.id||'new');if(pending){const article=node('article','m-message');article.dataset.role='user';article.dataset.pending='true';article.append(node('div','m-message-body',pending.text));const delivery=node('div','m-delivery',pending.state==='unknown'?'正在确认是否已送达':pending.state==='rejected'?'未能发送':pending.state==='acknowledged'?'已发送，正在同步对话':'正在发送…');if(pending.state==='unknown')delivery.append(button('核对状态','',()=>this.reconcile(pending)));if(pending.state==='rejected')delivery.append(button('放回输入框','',()=>{const input=$('nativeMessage');if(input.value.trim()!==pending.text)input.value=pending.text+(input.value?'\n\n'+input.value:'');this.pending.delete(pending.threadId);this.savePending();this.draftSave();this.resizeComposer();this.renderMessages();}));article.append(delivery);container.append(article);}
+      container.querySelectorAll('[data-pending]').forEach(el=>el.remove());const pending=this.pending.get(this.thread?.id||'new');if(pending){const article=node('article','m-message');article.dataset.role='user';article.dataset.pending='true';article.append(node('div','m-message-body',[pending.text,...(pending.files||[]).map(file=>file.name)].filter(Boolean).join('\n')));const delivery=node('div','m-delivery',pending.state==='unknown'?'正在确认是否已送达':pending.state==='rejected'?'未能发送':pending.state==='acknowledged'?'已发送，正在同步对话':'正在发送…');if(pending.state==='unknown')delivery.append(button('核对状态','',()=>this.reconcile(pending)));if(pending.state==='rejected')delivery.append(button('放回输入框','',()=>{const input=$('nativeMessage');if(input.value.trim()!==pending.text)input.value=pending.text+(input.value?'\n\n'+input.value:'');this.restoreFiles(pending.threadId,pending.files);this.pending.delete(pending.threadId);this.savePending();this.draftSave();this.resizeComposer();this.renderMessages();}));article.append(delivery);container.append(article);}
       $('nativeOlder').hidden=!this.itemCursor;$('nativeWorking').hidden=!this.activeTurn;$('nativeEmpty').hidden=!!this.thread||!!pending;this.renderComposer();if(follow)this.latest();
     }
     currentModel(){const current=this.selectedModel||this.thread?.model;return this.models.find(m=>(m.model||m.id)===current)||(!current?this.models.find(m=>m.isDefault):null);}
     effortOptions(model=this.currentModel()){return (Array.isArray(model?.supportedReasoningEfforts)?model.supportedReasoningEfforts:[]).filter(option=>typeof option.reasoningEffort==='string'&&option.reasoningEffort);}
+    fileKey(thread=this.thread?.id){return this.draftKey(thread)+':files:'+this.device?.deviceId;}
+    files(thread=this.thread?.id){
+      if(!this.host?.capabilities?.attachments)return [];
+      const key=this.fileKey(thread);
+      if(!this.fileDrafts.has(key)){
+        let saved=[];
+        try{saved=JSON.parse(storeGet(key)||'[]');}catch(_){}
+        this.fileDrafts.set(key,Array.isArray(saved)?saved.filter(file=>file?.id&&file.name):[]);
+      }
+      return this.fileDrafts.get(key);
+    }
+    setFiles(thread,files){
+      const key=this.fileKey(thread);
+      this.fileDrafts.set(key,files);
+      if(!this.preview&&this.scope)storeSet(key,JSON.stringify(files.filter(file=>file.id)));
+    }
+    attachSheet(){
+      if(!this.host?.capabilities?.attachments||!this.connected)return;
+      const root=this.sheet('添加附件');
+      for(const [label,glyph] of [['拍照','camera'],['照片','image'],['文件','paperclip']]){
+        const row=node('label','m-sheet-row m-attachment-option');
+        const picker=node('input','');
+        picker.type='file';
+        picker.setAttribute('aria-label',label);
+        if(glyph!=='paperclip')picker.accept='image/*';
+        if(glyph==='camera')picker.setAttribute('capture','environment');
+        else picker.multiple=true;
+        picker.addEventListener('change',()=>{
+          this.addFiles(Array.from(picker.files||[]));
+          this.closePanel();
+        });
+        row.append(icon(glyph),node('span','',label),picker);
+        root.append(row);
+      }
+    }
+    addFiles(chosen){
+      if(!this.connected||!this.host?.capabilities?.attachments)return;
+      const thread=this.thread?.id||'new', files=this.files(thread);
+      if(chosen.length+files.length>8)this.toast('每条消息最多添加 8 个附件。');
+      for(const file of chosen.slice(0,Math.max(0,8-files.length))){
+        if(!file.size||file.size>20*1024*1024){this.toast('单个附件最大 20 MB。');continue;}
+        const pending={key:uniqueId(),name:file.name,file,state:'uploading'};
+        this.setFiles(thread,[...this.files(thread),pending]);
+        this.uploadFile(pending,thread);
+      }
+      this.resizeComposer();
+    }
+    async uploadFile(pending,thread){
+      const context=this.context();
+      pending.state='uploading';
+      this.renderComposer();
+      try{
+        const {attachment}=await this.api('/v1/uploads',{method:'POST',file:pending.file,query:{name:pending.name},context});
+        if(!this.same(context))return;
+        this.setFiles(thread,this.files(thread).map(file=>file===pending?attachment:file));
+      }catch(error){
+        if(!this.same(context))return;
+        pending.state='failed';
+        this.toast(ERRORS[error.code]||'附件未上传，点重试。');
+      }
+      this.resizeComposer();
+    }
+    renderFiles(files,thread){
+      const root=$('nativeAttachments');
+      root.hidden=!files.length;
+      // The composer repaints when streams arrive. Keep focused attachment buttons in place.
+      const signature=JSON.stringify(files.map(file=>[file.id||file.key,file.state]));
+      if(root.dataset.signature===signature)return;
+      root.dataset.signature=signature;
+      root.replaceChildren();
+      for(const file of files){
+        const chip=node('div','m-attachment');
+        const name=node('span','m-attachment-name',file.name);
+        name.title=file.name;
+        chip.append(icon(file.image?'image':'paperclip'),name);
+        if(file.state==='failed')chip.append(button('重试','',()=>this.uploadFile(file,thread)));
+        const remove=button('','',()=>{this.setFiles(thread,this.files(thread).filter(item=>item!==file));this.resizeComposer();});
+        remove.setAttribute('aria-label','移除 '+file.name);
+        remove.append(icon('close'));
+        chip.append(remove);
+        root.append(chip);
+      }
+    }
+    restoreFiles(thread,files=[]){
+      if(!files.length)return;
+      const current=this.files(thread);
+      this.setFiles(thread,[...files.filter(file=>!current.some(other=>other.id===file.id)),...current]);
+    }
     renderComposer(){
       const input=$('nativeMessage'), send=$('nativeSend'), stop=$('nativeStop');
-      const pending=this.pending.get(this.thread?.id||'new'), value=input.value.trim();
-      send.disabled=!this.connected||!value||!!pending||this.creating||this.hydrating||!!this.thread&&!this.streamReady;
-      send.hidden=!!this.activeTurn&&!value;
+      const thread=this.thread?.id||'new', pending=this.pending.get(thread), value=input.value.trim(), files=this.files(thread);
+      const hasInput=!!value||files.length>0, attachments=!!this.host?.capabilities?.attachments;
+      send.disabled=!this.connected||!hasInput||files.length>8||files.some(file=>!file.id)||!!pending||this.creating||this.hydrating||!!this.thread&&!this.streamReady;
+      send.hidden=!!this.activeTurn&&!hasInput;
+      $('nativeAddAttachment').hidden=!attachments;
+      $('nativeAddAttachment').disabled=!this.connected;
+      $('nativeComposer').dataset.media=String(attachments);
+      this.renderFiles(files,thread);
       stop.hidden=!this.activeTurn;
       stop.disabled=!this.connected||this.stopPending;
       input.placeholder=this.activeTurn?'补充说明…':'输入消息…';
@@ -337,7 +434,7 @@
       const modelLocked=!!this.activeTurn||!this.connected;
       $('nativeModelButton').disabled=modelLocked;
       $('nativeModelShortcut').disabled=modelLocked;
-      $('nativeComposer').dataset.expanded=String(!!value||document.activeElement===input);
+      $('nativeComposer').dataset.expanded=String(hasInput||document.activeElement===input);
       this.renderHeader();
     }
     resizeComposer(){
@@ -430,15 +527,22 @@
     async resync(){if(this.resyncing||!this.thread)return;this.resyncing=true;const context=this.context();this.banner('正在同步最新对话…');const thread=this.thread;try{await this.openThread(thread,{resync:true});if(this.same(context)&&this.connected)this.banner('');}finally{if(this.same(context))this.resyncing=false;}}
     async command(operation,payload,threadId,context=this.context(),commandId=uniqueId()) {return this.api('/v1/commands',{method:'POST',scoped:false,body:{commandId,hostId:context.hostId,accountScope:context.scope,...(threadId?{threadId}:{}),operation,payload}});}
     async send() {
-      const value=$('nativeMessage').value.trim();if(!value||!this.connected||this.creating||this.hydrating||this.thread&&!this.streamReady||this.pending.has(this.thread?.id||'new'))return;
+      const value=$('nativeMessage').value.trim(), fileSource=this.thread?.id||'new', files=this.files(fileSource);
+      if((!value&&!files.length)||files.length>8||files.some(file=>!file.id)||!this.connected||this.creating||this.hydrating||this.thread&&!this.streamReady||this.pending.has(fileSource))return;
       const context=this.context(),originView=this.view,originalThread=this.thread,originalTurn=this.activeTurn,chosenModel=this.selectedModel,chosenEffort=this.effortOptions().some(option=>option.reasoningEffort===this.selectedEffort)?this.selectedEffort:'';let thread=this.thread;
-      if(!thread){this.creating=true;const creationId=uniqueId(),creation={commandId:creationId,threadId:'new',text:value,state:'dispatching',operation:'thread.create',context};this.pending.set('new',creation);this.savePending();$('nativeMessage').value='';this.draftSave();this.resizeComposer();this.renderMessages();try{const payload={};if(this.draftCwd)payload.cwd=this.draftCwd;if(chosenModel)payload.model=chosenModel;const result=await this.command('thread.create',payload,null,context,creationId);
+      if(!thread){this.creating=true;const creationId=uniqueId(),creation={commandId:creationId,threadId:'new',text:value,files,state:'dispatching',operation:'thread.create',context};if(files.length)this.setFiles('new',[]);this.pending.set('new',creation);this.savePending();$('nativeMessage').value='';this.draftSave();this.resizeComposer();this.renderMessages();try{const payload={};if(this.draftCwd)payload.cwd=this.draftCwd;if(chosenModel)payload.model=chosenModel;const result=await this.command('thread.create',payload,null,context,creationId);
           if(!this.same(context))return;if(result.state!=='acknowledged'||!result.result?.thread?.id){creation.state=['rejected','failed'].includes(result.state)?'rejected':'unknown';this.savePending();this.banner(creation.state==='rejected'?'新对话未能创建，消息内容已保留。':'暂时无法确认新对话是否创建成功，消息内容已保留。',creation.state==='unknown'?'核对状态':null,()=>this.reconcile(creation));this.renderMessages();return;}
           this.pending.delete('new');this.savePending();thread={...result.result.thread,model:result.result.model||result.result.thread.model||chosenModel};this.threads=this.threads.filter(t=>t.id!==thread.id);this.threads.unshift(thread);
-          if(this.view===originView&&!this.thread){const nextDraft=$('nativeMessage').value,attached=await this.openThread(thread,{fresh:true});if(!this.same(context))return;if(this.thread?.id===thread.id){$('nativeMessage').value=attached?nextDraft:value+(nextDraft?'\n\n'+nextDraft:'');this.draftSave();this.resizeComposer();}if(!attached)return;}else this.renderThreads();
+          if(this.view===originView&&!this.thread){const nextDraft=$('nativeMessage').value,attached=await this.openThread(thread,{fresh:true});if(!this.same(context))return;if(this.thread?.id===thread.id){$('nativeMessage').value=attached?nextDraft:value+(nextDraft?'\n\n'+nextDraft:'');this.draftSave();this.resizeComposer();}
+            if(!attached){this.restoreFiles(thread.id,files);this.resizeComposer();return;}
+          }else this.renderThreads();
         }catch(error){if(this.same(context)){creation.state=error.status&&error.status<500?'rejected':'unknown';this.savePending();this.handleError(error);this.renderMessages();}return;}finally{if(this.same(context)){this.creating=false;this.renderComposer();}}}
-      const operation=originalThread&&originalTurn?'turn.steer':'turn.start',commandId=uniqueId();const pending={commandId,threadId:thread.id,text:value,state:'dispatching',context,operation};this.pending.set(thread.id,pending);this.savePending();
-      const payload={input:[{type:'text',text:value}]};if(operation==='turn.steer')payload.expectedTurnId=originalTurn;else {if(chosenModel)payload.model=chosenModel;if(chosenEffort)payload.effort=chosenEffort;}
+      const operation=originalThread&&originalTurn?'turn.steer':'turn.start',commandId=uniqueId();const pending={commandId,threadId:thread.id,text:value,files,state:'dispatching',context,operation};
+      if(originalThread&&files.length)this.setFiles(fileSource,this.files(fileSource).filter(file=>!files.includes(file)));
+      this.pending.set(thread.id,pending);this.savePending();
+      const payload={input:value?[{type:'text',text:value}]:[]};
+      if(files.length)payload.attachmentIds=files.map(file=>file.id);
+      if(operation==='turn.steer')payload.expectedTurnId=originalTurn;else {if(chosenModel)payload.model=chosenModel;if(chosenEffort)payload.effort=chosenEffort;}
       if(this.thread?.id===thread.id){if(originalThread&&$('nativeMessage').value.trim()===value)$('nativeMessage').value='';this.draftSave();this.resizeComposer();this.renderMessages(true);}
       try{const receipt=await this.command(operation,payload,thread.id,context,commandId);if(!this.same(context))return;this.applyReceipt(pending,receipt);}
       catch(error){if(!this.same(context))return;pending.state=error.status&&error.status<500?'rejected':'unknown';if(pending.state==='unknown')this.banner('正在确认消息是否已送达，请勿重复发送。','核对状态',()=>this.reconcile(pending));else this.handleError(error);}
@@ -448,6 +552,7 @@
       if(receipt.state==='acknowledged'&&pending.operation==='thread.create'){
         const thread=receipt.result?.thread;if(!thread?.id){pending.state='unknown';this.savePending();return;}
         this.pending.delete('new');this.threads=this.threads.filter(t=>t.id!==thread.id);this.threads.unshift(thread);if(!this.preview)storeSet(this.draftKey(thread.id),pending.text);
+        this.restoreFiles(thread.id,pending.files);
         if(!this.thread)this.openThread(thread).then(()=>{if(this.same(pending.context)&&this.thread?.id===thread.id){$('nativeMessage').value=pending.text;this.draftSave();this.resizeComposer();this.banner('对话已创建，这条消息还未发送。');}});else this.toast('对话已创建，原消息已放回该对话的输入框。');this.renderThreads();
       }
       else if(receipt.state==='acknowledged'){if(this.thread?.id===pending.threadId){this.banner('');this.refreshItems().then(()=>{if(this.same(pending.context)&&this.thread?.id===pending.threadId&&this.pending.get(pending.threadId)===pending&&pending.clientMessageId&&this.items.some(item=>item.type==='userMessage'&&item.clientId===pending.clientMessageId)){this.pending.delete(pending.threadId);this.savePending();this.renderMessages();}}).catch(()=>{});}else this.pending.delete(pending.threadId);}
@@ -499,7 +604,7 @@
     closePanel(pop=true,animate=true){const previous=this.panel;if(!previous&&animate)return;clearTimeout(this.closeTimer);this.panel='';$('nativeMenu').setAttribute('aria-expanded','false');const finish=()=>{for(const id of ['nativeOverlay','nativeDrawer','nativeSheet']){$(id).hidden=true;delete $(id).dataset.closing;}$('nativeApp').inert=false;$('nativePair').inert=false;if(previous&&this.panelOpener?.isConnected)this.panelOpener.focus({preventScroll:true});};
       if(previous&&animate&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches){$('nativeOverlay').dataset.closing='true';$(previous==='drawer'?'nativeDrawer':'nativeSheet').dataset.closing='true';this.closeTimer=setTimeout(()=>{if(!this.panel)finish();},180);}else finish();if(pop&&previous&&history.state?.cgrNativePanel)history.back();}
     sheet(title){$('nativeSheetTitle').textContent=title;$('nativeSheetBody').replaceChildren();this.openPanel('sheet');return $('nativeSheetBody');}
-    action(name){switch(name){case'drawer':this.openPanel('drawer');break;case'close':this.closePanel();break;case'new':this.newThread();break;case'latest':this.latest();break;case'models':this.modelsSheet();break;case'connection':this.connectionSheet();break;case'settings':this.settingsSheet();break;case'stop':this.stop();break;case'theme':this.setTheme(this.theme==='dark'?'light':'dark');break;}}
+    action(name){switch(name){case'drawer':this.openPanel('drawer');break;case'close':this.closePanel();break;case'new':this.newThread();break;case'latest':this.latest();break;case'models':this.modelsSheet();break;case'attachments':this.attachSheet();break;case'connection':this.connectionSheet();break;case'settings':this.settingsSheet();break;case'stop':this.stop();break;case'theme':this.setTheme(this.theme==='dark'?'light':'dark');break;}}
     modelsSheet(){
       const root=this.sheet('模型设置'), model=this.currentModel(), group=node('div','m-config-group');
       const row=button('','m-config-row',()=>this.modelOptionsSheet());
@@ -567,7 +672,8 @@
     emit(type,data,threadId=this.app.thread?.id){const event={type,data,threadId,accountScope:'preview-scope',seq:++this.sequence,cursor:'preview-scope:'+this.sequence};this.listener?.(event);}
     async request(path,options={}){await sleep(70);const body=options.body||{},id=decodeURIComponent(path.split('/')[3]||'');
       if(path==='/v1/pair')return {deviceId:'preview-device',token:'preview-only',followAccount:false};
-      if(path==='/v1/hosts')return {hosts:[{hostId:'preview-computer',displayName:'示例电脑',accountScope:'preview-scope',status:'connected',attachmentMode:'existing-runtime',capabilities:{historyPagination:true,independentThreads:true}}]};
+      if(path==='/v1/uploads')return {attachment:{id:uniqueId(),name:options.file.name,size:options.file.size,image:options.file.type.startsWith('image/')}};
+      if(path==='/v1/hosts')return {hosts:[{hostId:'preview-computer',displayName:'示例电脑',accountScope:'preview-scope',status:'connected',attachmentMode:'existing-runtime',capabilities:{historyPagination:true,independentThreads:true,attachments:true}}]};
       if(path==='/v1/models')return {data:[{id:'preview-model',model:'preview-model',displayName:'示例模型',description:'用于界面预览，不会调用真实模型',isDefault:true,defaultReasoningEffort:'medium',supportedReasoningEfforts:[{reasoningEffort:'low',description:'轻度思考的界面示例，不会调用模型。'},{reasoningEffort:'medium',description:'标准思考的界面示例，不会调用模型。'},{reasoningEffort:'high',description:'深入思考的界面示例，不会调用模型。'}]}],nextCursor:null};
       if(path==='/v1/threads')return {data:this.threads,nextCursor:null};
       if(path.endsWith('/items'))return {data:(this.messages.get(id)||[]).slice().reverse(),nextCursor:null};
@@ -576,7 +682,7 @@
       if(path.startsWith('/v1/commands/'))return this.receipts.get(id)||{state:'unknown'};
       if(path==='/v1/commands'){
         let result={};if(body.operation==='thread.create'){const thread={id:'preview-'+uniqueId(),name:'新对话',model:body.payload.model||'preview-model',updatedAt:Date.now()/1000};this.threads.unshift(thread);this.messages.set(thread.id,[]);result={thread};}
-        else if(body.operation==='turn.start'||body.operation==='turn.steer'){const turn='preview-turn-'+uniqueId(),clientUserMessageId='preview-message-'+body.commandId,user={id:'preview-user-'+uniqueId(),clientId:clientUserMessageId,type:'userMessage',content:body.payload.input};const answer={id:'preview-answer-'+uniqueId(),type:'agentMessage',text:''};const items=this.messages.get(body.threadId)||[];items.push({turnId:turn,item:user},{turnId:turn,item:answer});this.messages.set(body.threadId,items);result={...(body.operation==='turn.steer'?{turnId:turn}:{turn:{id:turn}}),clientUserMessageId};
+        else if(body.operation==='turn.start'||body.operation==='turn.steer'){const turn='preview-turn-'+uniqueId(),clientUserMessageId='preview-message-'+body.commandId,user={id:'preview-user-'+uniqueId(),clientId:clientUserMessageId,type:'userMessage',content:[...body.payload.input,...(body.payload.attachmentIds||[]).map(()=>({type:'text',text:'[附件]'}))]};const answer={id:'preview-answer-'+uniqueId(),type:'agentMessage',text:''};const items=this.messages.get(body.threadId)||[];items.push({turnId:turn,item:user},{turnId:turn,item:answer});this.messages.set(body.threadId,items);result={...(body.operation==='turn.steer'?{turnId:turn}:{turn:{id:turn}}),clientUserMessageId};
           setTimeout(()=>{if(this.cancelledTurns.has(turn))return;this.emit('turn/started',{turn:{id:turn}},body.threadId);this.emit('item/started',{turnId:turn,item:user},body.threadId);this.emit('item/started',{turnId:turn,item:answer},body.threadId);const parts=['这是一次界面预览。','你刚才输入的内容只在本页面中处理，','没有发送到真实电脑或模型。\n\n','真实连接后，回复会通过同一套消息流逐步显示。'];parts.forEach((part,index)=>setTimeout(()=>{if(this.cancelledTurns.has(turn))return;answer.text+=part;this.emit('item/agentMessage/delta',{turnId:turn,itemId:answer.id,delta:part},body.threadId);if(index===parts.length-1){this.emit('item/completed',{turnId:turn,item:{...answer}},body.threadId);this.emit('turn/completed',{turn:{id:turn,status:'completed'}},body.threadId);}},350+index*260));},180);
         }else if(body.operation==='turn.interrupt'){this.cancelledTurns.add(body.payload.turnId);setTimeout(()=>this.emit('turn/completed',{turn:{id:body.payload.turnId,status:'interrupted'}},body.threadId),80);}
         else if(body.operation==='approval.respond'){setTimeout(()=>this.emit('approval_resolved',{requestId:body.payload.requestId},body.threadId),250);return {state:'response_written',commandId:body.commandId,threadId:body.threadId,result:{upstreamAcknowledged:false}};}

@@ -9,6 +9,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .uploads import Uploads
+
 
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
@@ -52,6 +54,7 @@ class Store:
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,thread TEXT,
                 kind TEXT NOT NULL,payload TEXT NOT NULL);
         ''')
+        self.uploads = Uploads(path.resolve().parent / 'uploads', self.db)
         with self.db:
             self.db.execute("UPDATE commands SET state='unknown' WHERE state IN ('accepted','dispatching')")
             self.db.execute("UPDATE approvals SET state='unknown' WHERE state='dispatching'")

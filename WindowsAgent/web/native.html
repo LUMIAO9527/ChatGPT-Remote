@@ -48,8 +48,9 @@
   </div>
   <footer class="m-composer-dock">
     <form id="nativeComposer" class="m-composer" data-expanded="false">
+      <div id="nativeAttachments" class="m-attachments" hidden></div>
       <label class="m-sr" for="nativeMessage">发送消息</label><textarea id="nativeMessage" rows="1" maxlength="100000" placeholder="发送消息…" enterkeyhint="enter"></textarea>
-      <div class="m-composer-row"><button id="nativeModelShortcut" class="m-icon-button m-model-shortcut" type="button" data-action="models" data-icon="spark" aria-label="模型设置" aria-haspopup="dialog"></button><button id="nativeModelButton" class="m-model-button" type="button" data-action="models" aria-haspopup="dialog"><span id="nativeModelLabel">默认模型</span><span data-icon="chevronDown"></span></button><span class="m-composer-spacer"></span><button id="nativeStop" class="m-send-button" type="button" data-action="stop" data-icon="stop" aria-label="停止当前任务" hidden></button><button id="nativeSend" class="m-send-button" type="submit" data-icon="arrowUp" aria-label="发送消息" disabled></button></div>
+      <div class="m-composer-row"><button id="nativeAddAttachment" class="m-icon-button" type="button" data-action="attachments" data-icon="plus" aria-label="添加附件" aria-haspopup="dialog" hidden></button><button id="nativeModelShortcut" class="m-icon-button m-model-shortcut" type="button" data-action="models" data-icon="spark" aria-label="模型设置" aria-haspopup="dialog"></button><button id="nativeModelButton" class="m-model-button" type="button" data-action="models" aria-haspopup="dialog"><span id="nativeModelLabel">默认模型</span><span data-icon="chevronDown"></span></button><span class="m-composer-spacer"></span><button id="nativeStop" class="m-send-button" type="button" data-action="stop" data-icon="stop" aria-label="停止当前任务" hidden></button><button id="nativeSend" class="m-send-button" type="submit" data-icon="arrowUp" aria-label="发送消息" disabled></button></div>
     </form>
   </footer>
 </main>

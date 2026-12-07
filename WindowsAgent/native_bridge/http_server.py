@@ -127,6 +127,13 @@ def make_app(bridge: Bridge, management_token: str, *, public_origin: str | None
         result = await bridge.read_thread(who, scope, request.match_info['thread'], host_id=host)
         return web.json_response({'ok': True, **result})
 
+    async def upload(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.upload(who, scope, host, request.query.get('name'), request.content_length,
+                                     request.content.iter_chunked(65536))
+        return web.json_response({'ok': True, 'attachment': result}, status=201)
+
     async def command(request):
         who = device(request)
         result = await bridge.command(who, await body(request))
@@ -199,5 +206,5 @@ def make_app(bridge: Bridge, management_token: str, *, public_origin: str | None
                     web.get('/v1/models', models),
                     web.get('/v1/threads/{thread}', thread), web.get('/v1/events', events),
                     web.get('/v1/threads/{thread}/{kind:turns|items}', history),
-                    web.post('/v1/commands', command), web.get('/v1/commands/{command}', command_status)])
+                    web.post('/v1/uploads', upload), web.post('/v1/commands', command), web.get('/v1/commands/{command}', command_status)])
     return app

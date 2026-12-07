@@ -189,7 +189,7 @@ class Bridge:
                  'capabilities': {'threadRead': True, 'turnStart': True, 'turnInterrupt': True,
                                   'turnSteer': True, 'approvalRespond': True, 'upstreamReplay': False,
                                   'historyPagination': True, 'modelList': True, 'independentThreads': True,
-                                  'attachments': False},
+                                  'attachments': True},
                  'generation': self.runtime.generation}]
 
     def issue_ticket(self, follow_account=False):
@@ -544,17 +544,32 @@ class Bridge:
         self._same(stamp)
         return self.command_status(device, scope, ident)
 
+    async def upload(self, device, scope, host, name, size, chunks):
+        from .uploads import UploadError
+        stamp = self._guard(device, scope, host)
+
+        def verify():
+            self._same(stamp)
+            self._require_device(device['id'])
+
+        try:
+            return await self.store.uploads.save(device['id'], scope, name, size, chunks, verify)
+        except UploadError as exc:
+            raise BridgeError(exc.status, exc.code) from None
+        except TimeoutError:
+            raise BridgeError(408, 'attachment_upload_timeout') from None
+
     def _command_params(self, operation, thread, payload):
         if not isinstance(payload, dict):
             raise BridgeError(400, 'invalid_payload')
-        allowed = {'thread.create': {'cwd', 'model', 'textOnly'}, 'turn.start': {'input', 'model', 'effort'},
-                   'turn.steer': {'input', 'expectedTurnId'}, 'turn.interrupt': {'turnId'},
+        allowed = {'thread.create': {'cwd', 'model', 'textOnly'}, 'turn.start': {'input', 'model', 'effort', 'attachmentIds'},
+                   'turn.steer': {'input', 'expectedTurnId', 'attachmentIds'}, 'turn.interrupt': {'turnId'},
                    'approval.respond': {'requestId', 'decision'}}[operation]
         if set(payload) - allowed:
             raise BridgeError(400, 'unsupported_payload_field')
         if operation in ('turn.start', 'turn.steer'):
             items = payload.get('input')
-            if not isinstance(items, list) or not 1 <= len(items) <= 20 or any(
+            if not isinstance(items, list) or len(items) > 20 or (not items and not payload.get('attachmentIds')) or any(
                     not isinstance(i, dict) or set(i) != {'type', 'text'} or i.get('type') != 'text'
                     or not isinstance(i.get('text'), str) or not i['text'] or len(i['text']) > 100000 for i in items):
                 raise BridgeError(400, 'text_input_required')
@@ -600,6 +615,13 @@ class Bridge:
             await self.authorize_thread(device, scope, thread)
         self._same(stamp)
         self._require_device(device['id'])
+        attachments = params.pop('attachmentIds', [])
+        if operation in ('turn.start', 'turn.steer'):
+            from .uploads import UploadError
+            try:
+                params['input'] = [*params['input'], *self.store.uploads.resolve(attachments, device['id'], scope)]
+            except UploadError as exc:
+                raise BridgeError(exc.status, exc.code) from None
         approval = None
         if operation == 'approval.respond':
             approval = self.approvals.get(params.get('requestId'))
@@ -610,6 +632,7 @@ class Bridge:
             if params['decision'] not in approval['decisions']:
                 raise BridgeError(400, 'approval_decision_not_offered')
         try:
+            self.store.uploads.retain(attachments)
             row, fresh = self.store.reserve(device['id'], scope, ident, fingerprint, thread, operation)
         except ValueError as exc:
             raise BridgeError(409, str(exc)) from None

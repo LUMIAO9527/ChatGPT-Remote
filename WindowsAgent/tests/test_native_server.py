@@ -114,7 +114,7 @@ class NativeProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 404)
         self.assertNotIn('synthetic-private-value', await response.text())
 
-    async def test_capabilities_do_not_claim_desktop_verification_or_attachments(self):
+    async def test_capabilities_report_attachments_without_claiming_desktop_verification(self):
         health = await (await self.client.get('/v1/health')).json()
         self.assertEqual(health['backend'], 'native')
         self.assertTrue(health['connected'])
@@ -123,7 +123,7 @@ class NativeProductTests(unittest.IsolatedAsyncioTestCase):
         host = hosts['hosts'][0]
         self.assertEqual(host['attachmentMode'], 'existing-runtime')
         self.assertTrue(host['capabilities']['independentThreads'])
-        self.assertFalse(host['capabilities']['attachments'])
+        self.assertTrue(host['capabilities']['attachments'])
         self.assertFalse(host['sharedDesktopVerified'])
 
     async def test_real_model_pages_require_pairing_scope_and_bound_cursors(self):
@@ -205,6 +205,38 @@ class NativeProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(removed.status, 200)
         restricted = await self.client.get('/v1/hosts', headers={'Authorization': 'Bearer '+paired['token']})
         self.assertEqual(restricted.status, 401)
+
+    async def test_file_upload_is_scoped_and_turn_reuses_the_same_receipt(self):
+        query = self.query(name='test notes.txt')
+        data = b'notes from a paired browser'
+        response = await self.client.post('/v1/uploads', data=data, params=query)
+        self.assertEqual(response.status, 401)
+        response = await self.client.post('/v1/uploads', data=data, params=query, headers=self.headers)
+        self.assertEqual(response.status, 201)
+        file = (await response.json())['attachment']
+        self.assertEqual(set(file), {'id', 'name', 'size', 'image'})
+        self.assertEqual(file['size'], len(data))
+        png = b'\x89PNG\r\n\x1a\n' + b'header for file type detection'
+        response = await self.client.post('/v1/uploads', data=png, params=self.query(name='test camera.jpg'), headers=self.headers)
+        image = (await response.json())['attachment']
+        self.assertTrue(image['image'])
+        command = {**self.query(), 'threadId': 'thread-a', 'operation': 'turn.start',
+                   'commandId': 'image-attachment', 'payload': {'input': [], 'attachmentIds': [image['id'],file['id']]}}
+        other = self.bridge.pair(self.bridge.issue_ticket(True)['ticket'])
+        denied = await self.client.post('/v1/commands', json=command,
+            headers={'Authorization': 'Bearer ' + other['token']})
+        self.assertEqual(denied.status, 404)
+        for _ in range(2):
+            response = await self.client.post('/v1/commands', json=command, headers=self.headers)
+            self.assertTrue((await response.json())['ok'])
+        calls = [params for method, params in self.runtime.calls if method == 'turn/start']
+        self.assertEqual(len(calls), 1)
+        inputs = calls[0]['input']
+        self.assertEqual(inputs[0]['type'], 'localImage')
+        self.assertEqual(Path(inputs[0]['path']).read_bytes(), png)
+        self.assertEqual(inputs[1]['type'], 'text')
+        self.assertIn('test notes.txt', inputs[1]['text'])
+        self.assertNotIn(png.hex(), json.dumps(file))
 
     async def test_pairing_waits_for_known_identity_without_consuming_ticket(self):
         ticket = self.bridge.issue_ticket()['ticket']

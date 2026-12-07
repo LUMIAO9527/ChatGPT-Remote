@@ -285,18 +285,29 @@ body.mobile-v3{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang
 .m-tool[open] summary::after{transform:rotate(90deg)}
 .m-tool pre{margin:5px 0 12px 24px;padding:12px 14px;border-left:2px solid var(--m-line);background:var(--m-floating);border-radius:0 12px 12px 0;color:var(--m-muted);animation:m-fade-in 180ms ease}
 .m-composer-dock{padding-top:5px;padding-inline:max(13px,var(--m-left)) max(13px,var(--m-right))}
-.m-composer{--m-input-height:47px;--m-composer-controls:88px;display:grid;grid-template-rows:var(--m-input-height) 44px;position:relative;background:var(--m-floating);border:1px solid transparent;border-radius:27px;padding:5px 8px 6px;box-shadow:0 2px 20px #00000004;transition:grid-template-rows var(--m-motion-in) var(--m-ease),border-radius var(--m-motion-in) var(--m-ease),box-shadow var(--m-motion-in) ease}
+.m-composer{--m-input-height:47px;--m-composer-leading:44px;display:grid;grid-template-rows:auto var(--m-input-height) 44px;position:relative;background:var(--m-floating);border:1px solid transparent;border-radius:27px;padding:5px 8px 6px;box-shadow:0 2px 20px #00000004;transition:grid-template-rows var(--m-motion-in) var(--m-ease),border-radius var(--m-motion-in) var(--m-ease),box-shadow var(--m-motion-in) ease}
 .m-composer:focus-within{border-color:transparent;box-shadow:0 2px 22px #00000006}
-.m-composer textarea{grid-row:1;min-height:44px;align-self:start;transform:translateX(0);transition:transform var(--m-motion-in) var(--m-ease),width var(--m-motion-in) var(--m-ease),padding var(--m-motion-in) var(--m-ease);padding:10px 12px 7px;border-radius:20px;line-height:1.6}
-.m-composer-row{grid-row:2;min-height:44px;position:relative;z-index:2;pointer-events:none}
+.m-composer textarea{grid-row:2;min-height:44px;align-self:start;transform:translateX(0);transition:transform var(--m-motion-in) var(--m-ease),width var(--m-motion-in) var(--m-ease),padding var(--m-motion-in) var(--m-ease);padding:10px 12px 7px;border-radius:20px;line-height:1.6}
+.m-composer-row{grid-row:3;min-height:44px;position:relative;z-index:2;pointer-events:none}
 .m-composer-row>button{pointer-events:auto}
 .m-composer-row>.m-icon-button{color:var(--m-green);width:44px;min-width:44px;height:44px;padding:12px}
 .m-composer-row>.m-icon-button .m-icon{width:20px;height:20px}
 .m-model-button{color:var(--m-ink);font-weight:600;font-size:13px;transition:opacity 140ms ease,transform var(--m-motion-in) var(--m-ease);transform:translateY(0);opacity:1}
-.m-composer[data-expanded="false"]{grid-template-rows:0px 44px;border-radius:999px}
-.m-composer[data-expanded="false"] textarea{width:calc(100% - var(--m-composer-controls));transform:translateX(44px);padding:10px 3px;position:relative;z-index:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.m-composer[data-media="true"]{--m-composer-leading:88px}
+.m-composer[data-expanded="false"]{grid-template-rows:0px 0px 44px;border-radius:999px}
+.m-composer[data-expanded="false"] textarea{width:calc(100% - var(--m-composer-leading) - 44px);transform:translateX(var(--m-composer-leading));padding:10px 3px;position:relative;z-index:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .m-composer[data-expanded="false"] .m-model-button{display:none}
 .m-composer[data-expanded="true"] .m-model-shortcut{display:none}
+.m-attachments{grid-row:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:5px 4px 0}
+.m-attachment{display:flex;align-items:center;gap:6px;flex:none;max-width:min(180px,75%);padding-left:9px;border:1px solid var(--m-line);border-radius:12px;font-size:12px}
+.m-attachment .m-icon{width:15px;height:15px;flex:none;color:var(--m-muted)}
+.m-attachment-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-attachment>button{flex:none;border:0;background:transparent;border-radius:10px;padding:7px;min-width:30px;min-height:32px}
+.m-attachment>button:is(:hover,:active),.m-attachment-option:is(:hover,:active){background:var(--m-surface)}
+.m-attachment-option{position:relative;justify-content:flex-start;border-radius:12px;padding-inline:10px}
+.m-attachment-option input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.m-attachment-option:focus-within{outline:2px solid var(--m-ink);outline-offset:-2px}
+.m-attachment-option .m-icon{width:20px;height:20px}
 .m-sheet{background:var(--m-floating);border:0;border-radius:28px 28px 0 0;animation:m-sheet-rise var(--m-motion-in) var(--m-ease);padding-top:10px;transform:translateX(-50%)}
 .m-sheet-head{flex:none;justify-content:space-between;min-height:50px;margin:0 0 8px;padding-left:7px}
 .m-sheet-head h2{flex:1;font-size:20px;line-height:1.4}
@@ -310,11 +321,11 @@ body.mobile-v3{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang
 .m-effort-heading strong{font-weight:600;color:var(--m-muted)}
 .m-effort-range{--m-range-progress:50%;appearance:none;-webkit-appearance:none;display:block;width:100%;height:44px;margin:0;background:transparent;cursor:pointer}
 .native-app .m-effort-range:focus-visible{outline-color:var(--m-green);outline-offset:-2px;border-radius:10px}
-.m-effort-range::-webkit-slider-runnable-track{height:5px;border-radius:999px;background:linear-gradient(to right,var(--m-green) var(--m-range-progress),var(--m-line) var(--m-range-progress))}
-.m-effort-range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:20px;height:20px;border:1px solid var(--m-line);border-radius:50%;background:var(--m-floating);box-shadow:0 1px 4px #0002;margin-top:-7.5px}
-.m-effort-range::-moz-range-track{height:5px;border-radius:999px;background:var(--m-line)}
-.m-effort-range::-moz-range-progress{height:5px;border-radius:999px;background:var(--m-green)}
-.m-effort-range::-moz-range-thumb{width:19px;height:19px;border:1px solid var(--m-line);border-radius:50%;background:var(--m-floating);box-shadow:0 1px 4px #0002}
+.m-effort-range::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(to right,var(--m-green) var(--m-range-progress),var(--m-line) var(--m-range-progress))}
+.m-effort-range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:20px;height:20px;border:1px solid var(--m-line);border-radius:50%;background:var(--m-floating);box-shadow:0 1px 4px #0002;margin-top:-6px}
+.m-effort-range::-moz-range-track{height:8px;border-radius:999px;background:var(--m-line)}
+.m-effort-range::-moz-range-progress{height:8px;border-radius:999px;background:var(--m-green)}
+.m-effort-range::-moz-range-thumb{width:20px;height:20px;border:1px solid var(--m-line);border-radius:50%;background:var(--m-floating);box-shadow:0 1px 4px #0002}
 .m-overlay{backdrop-filter:blur(3px);animation:m-fade-in var(--m-motion-out) ease}
 .m-drawer{background:var(--m-canvas);width:min(91vw,390px);animation:m-drawer-slide var(--m-motion-in) var(--m-ease)}
 .m-new-thread{font-size:15px;font-weight:600;min-height:54px}
