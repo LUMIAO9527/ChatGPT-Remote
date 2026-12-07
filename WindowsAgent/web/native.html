@@ -9,28 +9,26 @@
 <meta name="theme-color" content="#212121" media="(prefers-color-scheme:dark)">
 <meta name="format-detection" content="telephone=no">
 <title>ChatGPT Remote</title>
-<link rel="stylesheet" href="/mobile.css?v=3">
-<script src="/native.js?v=3" defer></script>
+<link rel="stylesheet" href="/mobile.css?v=4">
+<script src="/native.js?v=4" defer></script>
 </head>
 <body class="native-app">
 <main id="nativePair" class="m-pair" hidden>
   <header class="m-pair-header"><div class="m-wordmark">ChatGPT <small>Remote</small></div><button class="m-icon-button" type="button" data-action="theme" aria-label="切换外观" data-icon="sun"></button></header>
   <section class="m-pair-main">
     <div class="m-pair-illustration" aria-hidden="true"><span class="m-device-large" data-icon="monitor"></span><span data-icon="link"></span><span class="m-device-large phone" data-icon="phone"></span></div>
-    <h1 id="nativePairTitle">让对话，<br>跟着你走。</h1>
-    <p id="nativePairDescription">连接你的电脑，在手机上继续对话、查看进度，或开始一件新的事。</p>
+    <h1>连接电脑</h1>
+    <p id="nativePairDescription">粘贴电脑端 Remote 生成的链接。</p>
     <form id="nativePairForm" class="m-pair-form">
       <label for="nativePairLink" class="m-sr">电脑上的配对链接</label>
-      <input id="nativePairLink" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="粘贴电脑上的配对链接" required>
+      <input id="nativePairLink" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="配对链接" required>
       <p id="nativePairError" class="m-form-error" role="alert" hidden></p>
-      <button id="nativePairSubmit" class="m-primary" type="submit">连接电脑 <span data-icon="arrowRight"></span></button>
+      <button id="nativePairSubmit" class="m-primary" type="submit">配对</button>
     </form>
-    <details class="m-pair-help"><summary>在哪里找到配对链接？</summary><p>在电脑上打开 Remote 的原生连接服务，生成配对链接后，用手机扫码或将链接粘贴到这里。配对链接过期时，请在电脑上重新生成。</p><p>电脑需要保持运行并连接网络。手机不需要填写 OpenAI 密钥。</p></details>
   </section>
-  <footer class="m-pair-footer">你的任务在连接的电脑上运行。<br>ChatGPT Remote · 独立开发的远程客户端</footer>
 </main>
 <main id="nativeApp" class="m-screen">
-  <div id="nativePreview" class="m-preview-banner" hidden>界面预览 · 使用示例内容，未连接电脑</div>
+  <div id="nativePreview" class="m-preview-banner" hidden>预览 · 示例数据</div>
   <header class="m-topbar">
     <button id="nativeMenu" class="m-icon-button" type="button" data-action="drawer" data-icon="menu" aria-label="打开对话列表" aria-controls="nativeDrawer" aria-expanded="false"></button>
     <button class="m-topbar-title m-context-pill" type="button" data-action="connection" aria-label="查看当前对话与电脑"><strong id="nativeTopTitle">ChatGPT Remote</strong><span class="m-host-button"><span id="nativeConnectionDot" class="m-dot" data-state="connecting"></span><span id="nativeConnectionLabel">正在连接电脑</span></span></button>
@@ -39,27 +37,25 @@
   <div id="nativeBanner" class="m-status-banner" role="status" hidden><p id="nativeBannerText"></p><button id="nativeBannerAction" type="button">重试连接</button></div>
   <div class="m-main">
     <section id="nativeChat" class="m-chat" tabindex="0" aria-label="对话消息">
-      <div id="nativeEmpty" class="m-empty"><h1>今天想做点什么？</h1><p>从一个问题，或一件小事开始。</p></div>
+      <div id="nativeEmpty" class="m-empty"><span class="m-empty-mark" data-icon="compose" aria-hidden="true"></span><h1>新对话</h1></div>
       <div id="nativeLoading" hidden aria-label="正在读取对话"><div class="m-skeleton"></div><div class="m-skeleton"></div><div class="m-skeleton"></div></div>
-      <p id="nativeThreadTitle" class="m-conversation-title" hidden></p>
       <button id="nativeOlder" class="m-history-more" type="button" hidden>查看更早的消息</button>
       <div id="nativeMessages"></div>
       <div id="nativeApprovals" aria-live="polite"></div>
-      <div id="nativeWorking" class="m-live-indicator" role="status" hidden><span class="m-dot"></span><span id="nativeWorkingText">任务正在进行</span></div>
+      <div id="nativeWorking" class="m-live-indicator" role="status" hidden><span class="m-dot"></span><span>进行中</span></div>
     </section>
     <button id="nativeLatest" class="m-scroll-bottom" type="button" data-action="latest" data-icon="arrowDown" aria-label="回到最新消息" hidden></button>
   </div>
   <footer class="m-composer-dock">
     <form id="nativeComposer" class="m-composer" data-expanded="false">
       <label class="m-sr" for="nativeMessage">发送消息</label><textarea id="nativeMessage" rows="1" maxlength="100000" placeholder="发送消息…" enterkeyhint="enter"></textarea>
-      <div class="m-composer-row"><button class="m-icon-button" type="button" data-action="attachments" data-icon="plus" aria-label="添加内容"></button><button id="nativeModelButton" class="m-model-button" type="button" data-action="models" aria-haspopup="dialog"><span id="nativeModelLabel">默认模型</span><span data-icon="chevronDown"></span></button><span class="m-composer-spacer"></span><button id="nativeStop" class="m-send-button" type="button" data-action="stop" data-icon="stop" aria-label="停止当前任务" hidden></button><button id="nativeSend" class="m-send-button" type="submit" data-icon="arrowUp" aria-label="发送消息" disabled></button></div>
+      <div class="m-composer-row"><button id="nativeModelShortcut" class="m-icon-button m-model-shortcut" type="button" data-action="models" data-icon="spark" aria-label="模型设置" aria-haspopup="dialog"></button><button id="nativeModelButton" class="m-model-button" type="button" data-action="models" aria-haspopup="dialog"><span id="nativeModelLabel">默认模型</span><span data-icon="chevronDown"></span></button><span class="m-composer-spacer"></span><button id="nativeStop" class="m-send-button" type="button" data-action="stop" data-icon="stop" aria-label="停止当前任务" hidden></button><button id="nativeSend" class="m-send-button" type="submit" data-icon="arrowUp" aria-label="发送消息" disabled></button></div>
     </form>
-    <p id="nativeComposerNote" class="m-composer-note">消息发送到你的电脑</p>
   </footer>
 </main>
 <button id="nativeOverlay" class="m-overlay" type="button" data-action="close" aria-label="关闭面板" tabindex="-1" hidden></button>
 <aside id="nativeDrawer" class="m-drawer" role="dialog" aria-modal="true" aria-label="对话列表" hidden>
-  <header class="m-drawer-head"><div class="m-wordmark">你的对话</div><button class="m-icon-button" type="button" data-action="close" data-icon="close" aria-label="关闭对话列表"></button></header>
+  <header class="m-drawer-head"><div class="m-wordmark">对话</div><button class="m-icon-button" type="button" data-action="close" data-icon="close" aria-label="关闭对话列表"></button></header>
   <label class="m-search"><span data-icon="search"></span><input id="nativeSearch" type="search" placeholder="搜索对话" autocomplete="off" aria-label="搜索对话"></label>
   <button class="m-new-thread" type="button" data-action="new"><span data-icon="compose"></span>新建对话</button>
   <nav id="nativeThreadList" class="m-thread-list" aria-label="历史对话"></nav>

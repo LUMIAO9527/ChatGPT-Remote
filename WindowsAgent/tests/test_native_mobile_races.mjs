@@ -199,6 +199,19 @@ test('approval replay does not downgrade an already submitted authoritative snap
   app.disconnectStream();
 });
 
+test('a delayed command receipt keeps an approval that the runtime already resolved', async t => {
+  const {app}=fixture(t), response=deferred();
+  app.thread={id:'thread-a'};
+  const approval={requestId:'approval-a',state:'waiting',decisions:['cancel']};
+  app.approvals.set(approval.requestId,approval);
+  app.command=()=>response.promise;
+  const sending=app.respond(approval,'cancel');
+  app.applyEvent({type:'approval_resolved',data:{requestId:approval.requestId}},app.context(),app.view);
+  response.resolve({state:'response_written'});
+  await sending;
+  assert.equal(approval.state,'resolved');
+});
+
 test('a new approval follows the bottom only for a reader already at the latest message', t => {
   const {app,element}=fixture(t), follows=[];
   app.thread={id:'thread-a'};
