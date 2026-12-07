@@ -75,6 +75,8 @@ class NativeClient:
         if endpoint:
             parsed = urlsplit(endpoint)
             if parsed.scheme == 'unix':
+                if os.name == 'nt':
+                    raise ValueError('Windows AF_UNIX requires the official byte proxy')
                 if (parsed.netloc or not Path(parsed.path).is_absolute()
                         or parsed.query or parsed.fragment):
                     raise ValueError('A Unix socket URL must contain an absolute local path')

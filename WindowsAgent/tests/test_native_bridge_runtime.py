@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import contextlib
 import io
 import json
@@ -391,12 +392,19 @@ class EndpointValidationTests(unittest.TestCase):
             with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
                 NativeClient(endpoint=endpoint)
 
-    def test_accepts_loopback_tls_and_absolute_unix_socket_forms(self):
+    def test_accepts_loopback_and_tls_websocket_forms(self):
         for endpoint in ('ws://127.0.0.1:123/', 'ws://localhost:123/',
-                         'ws://[::1]:123/', 'wss://remote.invalid/',
-                         'unix:///tmp/synthetic-fixture.sock'):
+                         'ws://[::1]:123/', 'wss://remote.invalid/'):
             with self.subTest(endpoint=endpoint):
                 self.assertEqual(NativeClient(endpoint=endpoint).attachment_mode, 'existing-runtime')
+
+    def test_unix_endpoint_uses_the_platform_transport(self):
+        endpoint = 'unix:///tmp/synthetic-fixture.sock'
+        if os.name == 'nt':
+            with self.assertRaisesRegex(ValueError, 'official byte proxy'):
+                NativeClient(endpoint=endpoint)
+        else:
+            self.assertEqual(NativeClient(endpoint=endpoint).attachment_mode, 'existing-runtime')
 
 
 class NativeWebSocketTests(unittest.IsolatedAsyncioTestCase):
