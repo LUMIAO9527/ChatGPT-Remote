@@ -305,6 +305,29 @@ HTTP 分块和应用层包边界互相独立，客户端必须处理拆包和粘
 
 响应含 `Cache-Control: private, max-age=60`、ETag 和 `Vary: Authorization`；匹配 If-None-Match 返回 304。电脑端图片缓存按文件大小和修改时间失效，手机内存缓存最多 40 项/24MB，并发最多 3 个，优先读取点开的预览。退出连接释放 Blob URL。最小化时对话继续读取既有本地线程；输入与截图前恢复已选窗口并等待有效尺寸，不重置 epoch 或配对。
 
+## 1.1 结构化只读接口（v2）
+
+来源为电脑上的 `codex app-server`（thread / turn / item），详细映射见 [STRUCTURED.md](STRUCTURED.md)。
+全部需要设备认证；不提供发送、审批或任意文件读取。
+
+- `GET /api/v2/capabilities` → `{"ok":true,"structured":true,"source":"codex-app-server"}`。
+  只做 CLI 探测，不启动子进程。
+- `GET /api/v2/threads?limit=20` → `{"ok":true,"threads":[{"id","title","cwd","updatedAt"}]}`。
+  `limit` 上限 50。Codex 不可用时 503 `structured_unavailable`。
+- `GET /api/v2/conversation?threadId=<id>&before=<turnId>` → 与 `/api/conversation` 相同的消息字段：
+  `messages[]` 含 `id/sourceId/turnId/role/text/blocks/channel/work`，另带
+  `source:"app-server"`、`title`、`threadId`、`updatedAt`、`truncated`。
+  默认最近 8 轮、正文 40000 字符、附件 20 个；`before` 传入上一页的 `historyBefore` 读取更早的轮次，
+  响应带新的 `historyBefore`（没有更早内容时缺省）。工具输出与原始参数不返回。
+- `GET /api/v2/resource?threadId=<id>&itemId=<id>&index=<n>` → 该会话条目的图片字节（PNG/JPEG/WebP/GIF）。
+  只接受 thread 内 `imageGeneration.savedPath` 或 user 消息图片条目，客户端不能传路径；单张上限 12 MB，
+  否则 400/404/415；响应 `Cache-Control: private, max-age=60`。
+- `GET /api/health` 新增 `structured` 布尔字段。
+
+兼容开关：设置 `CR_STRUCTURED_MESSAGES=1` 后，`/api/conversation` 在当前窗口能解析出
+`threadId` 时用结构化消息替换 `messages`，保留 `key/epoch/composer/queue`；失败自动回退。
+默认关闭，写操作始终走窗口。
+
 ## 2. 前端必须实现的行为
 
 1. 配对页：输入 6 位数字（`inputmode=numeric`，自动聚焦），设备名默认“手机”。

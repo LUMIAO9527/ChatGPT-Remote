@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/icon.png?v=rm4">
 <title>ChatGPT Remote</title>
 <style>
-/* Startup and connection screen. */
+/* Initial paint is the same across phone themes. */
 .startup-screen{position:fixed;inset:0;z-index:150;background:#fff;color:#111;display:grid;place-items:center;contain:layout paint}
 .startup-content{position:relative;height:64px;display:flex;flex-direction:column;align-items:center}
 .startup-content>.loading-dots{position:absolute;left:50%;top:84px;transform:translateX(-50%)}
@@ -302,6 +302,8 @@ svg{flex-shrink:0}
 #sendEnterBtn{margin-left:auto;background:var(--ink);color:var(--card)}
 
 #sendEnterBtn:disabled{opacity:1;background:var(--surface-pressed);color:var(--muted)}
+#sendEnterBtn:not([data-mode="stop"]) .stop-mark,#sendEnterBtn[data-mode="stop"] .send-arrow{display:none}
+#sendEnterBtn[data-mode="stop"] .stop-mark{fill:currentColor;stroke:none}
 
 .composer-card:focus-within{border-color:var(--muted)}
 
@@ -688,7 +690,7 @@ svg{flex-shrink:0}
             <button class="btn" id="composerOptionsBtn" type="button" aria-label="添加附件"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <button class="composer-model" id="modelPickerBtn" type="button" aria-label="选择模型" aria-haspopup="dialog" aria-controls="optionsPanel" aria-expanded="false"><svg class="icon composer-fast" id="modelFastIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="m13 2-9 12h7l-1 8 10-12h-7Z" fill="currentColor"/></svg><span id="modelPickerLabel">模型</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
             <button class="btn" type="button" id="stopReplyBtn" aria-label="停止当前回复" title="停止当前回复" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/></svg></button>
-            <button class="btn primary" type="button" id="sendEnterBtn" aria-label="发送" title="发送"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+            <button class="btn primary" type="button" id="sendEnterBtn" aria-label="发送" title="发送"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="send-arrow" d="M12 19V5m-6 6 6-6 6 6"/><rect class="stop-mark" x="6" y="6" width="12" height="12" rx="1.5"/></svg></button>
           </div>
         </div>
       </section>
@@ -3204,6 +3206,7 @@ svg{flex-shrink:0}
     var label=busy?'发送中':'发送';
     var blocked=!state.live || !state.token || state.networkTrouble || state.frozen.active || state.navigationBusy || state.draftBusy || state.optionsBusy || state.pending.sendText;
     setDisabled(els.sendEnterBtn,blocked || empty || !!phoneFileGate());
+    els.sendEnterBtn.setAttribute('data-mode','send');
     els.sendEnterBtn.setAttribute('aria-label',label);
     els.sendEnterBtn.setAttribute('title',label);
     els.sendEnterBtn.setAttribute('aria-busy',String(busy));
