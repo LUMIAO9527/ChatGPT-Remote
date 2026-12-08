@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$BuildDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
-    [string]$PythonPath = 'python'
+    [string]$PythonPath = 'python',
+    [switch]$BridgeOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,16 +34,18 @@ try {
     foreach ($asset in @('native.html','native.js','mobile.css')) {
         $arguments += @('--add-data', ((Join-Path $agent "web\$asset") + ';web'))
     }
-    $arguments += @('--add-data', ((Join-Path $agent 'assets\rm-mark.svg') + ';assets'),
-        (Join-Path $agent 'native_windows_entry.py'))
+    $entry = if ($BridgeOnly) { 'native_launcher.py' } else { 'native_windows_entry.py' }
+    $arguments += @('--add-data', ((Join-Path $agent 'assets\rm-mark.svg') + ';assets'), (Join-Path $agent $entry))
     & $PythonPath @arguments
     if ($LASTEXITCODE) { throw 'Native Remote packaging failed.' }
 
     $package = Join-Path $dist $packageName
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-NativeRemote.ps1') -Destination $package
+    if (-not $BridgeOnly) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-NativeRemote.ps1') -Destination $package
+        Copy-Item -LiteralPath (Join-Path $project 'docs\WINDOWS-NATIVE-PREVIEW.md') -Destination $package
+    }
     Copy-Item -LiteralPath (Join-Path $project 'THIRD_PARTY_NOTICES.md') -Destination $package
     Copy-Item -LiteralPath (Join-Path $project 'LICENSE') -Destination $package
-    Copy-Item -LiteralPath (Join-Path $project 'docs\WINDOWS-NATIVE-PREVIEW.md') -Destination $package
     $reported = (& (Join-Path $package "$packageName.exe") --version).Trim()
     if ($LASTEXITCODE -or $reported -ne $version) { throw 'The packaged launcher version check failed.' }
     Compress-Archive -Path (Join-Path $package '*') -DestinationPath $archive
