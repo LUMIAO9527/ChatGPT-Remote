@@ -134,7 +134,9 @@ class PluginTests(unittest.IsolatedAsyncioTestCase):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
         root = Path(__file__).resolve().parents[2]
-        plugin = root/'plugin'
+        plugin = Path(os.environ.get('CHATGPTREMOTE_TEST_PLUGIN', root/'plugin'))
+        if not (plugin/'mcp.json').is_file():
+            self.skipTest('Build the legacy plugin into a test directory with tools/build_plugin.py')
         config = json.loads((plugin/'mcp.json').read_text(encoding='utf-8'))['mcpServers']['remote']
         self.assertEqual(config['command'], 'python')
         self.assertEqual(config['cwd'], './')
