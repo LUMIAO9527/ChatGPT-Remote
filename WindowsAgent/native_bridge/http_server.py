@@ -6,6 +6,7 @@ import contextlib
 import ipaddress
 import json
 import secrets
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -107,11 +108,51 @@ def make_app(bridge: Bridge, management_token: str, *, public_origin: str | None
             result = bridge.pair(value.get('ticket'), value.get('name', 'Phone'))
         return web.json_response({'ok': True, **result})
 
+    def route_origin(value):
+        if not isinstance(value, str) or len(value) > 300:
+            raise BridgeError(400, 'invalid_route_origin')
+        url = urlsplit(value)
+        if (url.scheme != 'https' or not url.hostname or url.username or url.password
+                or url.path or url.query or url.fragment or url.port == 0):
+            raise BridgeError(400, 'invalid_route_origin')
+        return f'https://{url.netloc}'
+
+    async def route_ticket(request):
+        who = device(request)
+        scope, host = target(request)
+        value = await body(request)
+        origin = route_origin(value.get('origin'))
+        ticket = bridge.route_ticket(who, scope, host, request.headers['Authorization'][7:], origin)
+        return web.json_response({'ok': True, 'ticket': ticket})
+
+    async def claim_route(request):
+        value = await body(request)
+        result = bridge.claim_route(value.get('ticket'), route_origin(value.get('origin')))
+        return web.json_response({'ok': True, **result})
+
     async def threads(request):
         who = device(request)
         scope, host = target(request)
+        archived = request.query.get('archived', 'false')
+        if archived not in ('true', 'false'):
+            raise BridgeError(400, 'invalid_archived_filter')
         result = await bridge.list_threads(who, scope, cursor=request.query.get('cursor'),
-                                           limit=int(request.query.get('limit', '30')), host_id=host)
+                                           limit=int(request.query.get('limit', '30')), host_id=host,
+                                           archived=archived == 'true', search=request.query.get('search'))
+        return web.json_response({'ok': True, **result})
+
+    async def projects(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.list_projects(who, scope, cursor=request.query.get('cursor'),
+                                             limit=int(request.query.get('limit', '50')), host_id=host)
+        return web.json_response({'ok': True, **result})
+
+    async def permissions(request):
+        who = device(request)
+        scope, host = target(request)
+        result = await bridge.list_permissions(who, scope, thread=request.query.get('threadId'),
+                                                cursor=request.query.get('cursor'), host_id=host)
         return web.json_response({'ok': True, **result})
 
     async def models(request):
@@ -203,7 +244,9 @@ def make_app(bridge: Bridge, management_token: str, *, public_origin: str | None
     app.add_routes([web.get('/v1/health', health), web.post('/v1/pair', pair),
                     web.get('/v1/manage', manage), web.post('/v1/manage', manage),
                     web.get('/v1/hosts', hosts), web.get('/v1/threads', threads),
-                    web.get('/v1/models', models),
+                    web.get('/v1/models', models), web.get('/v1/projects', projects),
+                    web.get('/v1/permissions', permissions),
+                    web.post('/v1/routes/ticket', route_ticket), web.post('/v1/routes/claim', claim_route),
                     web.get('/v1/threads/{thread}', thread), web.get('/v1/events', events),
                     web.get('/v1/threads/{thread}/{kind:turns|items}', history),
                     web.post('/v1/uploads', upload), web.post('/v1/commands', command), web.get('/v1/commands/{command}', command_status)])

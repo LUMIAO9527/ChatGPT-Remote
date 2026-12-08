@@ -40,6 +40,7 @@ class Bridge:
     OPERATIONS = {'thread.create', 'turn.start', 'turn.interrupt', 'turn.steer', 'approval.respond'}
     ACCOUNT_EVENTS = {'account/updated', 'account/login/completed', 'account/logout/completed',
                       'account/workspaceRouting/updated'}
+    THREAD_SOURCES = ['appServer', 'cli', 'vscode', 'exec', 'unknown']
 
     def __init__(self, runtime, store: Store, host_id: str = 'local', *, reconnect=True):
         self.runtime, self.store, self.host_id = runtime, store, host_id
@@ -59,6 +60,7 @@ class Bridge:
         self._closed = False
         self.connection_error = 'not_connected'
         self._model_pages = {}
+        self._route_tickets = {}
         self._cursor_key = self.store.meta('history_cursor_key')
         if not self._cursor_key:
             self._cursor_key = self.store.meta('history_cursor_key', secrets.token_hex(32))
@@ -110,6 +112,7 @@ class Bridge:
         self.fresh_created.clear()
         self.first_turn_pending.clear()
         self._model_pages.clear()
+        self._route_tickets.clear()
         self.approvals.clear()
         for sub in list(self.subscriptions):
             self._finish_subscription(sub, reason)
@@ -189,7 +192,8 @@ class Bridge:
                  'capabilities': {'threadRead': True, 'turnStart': True, 'turnInterrupt': True,
                                   'turnSteer': True, 'approvalRespond': True, 'upstreamReplay': False,
                                   'historyPagination': True, 'modelList': True, 'independentThreads': True,
-                                  'attachments': True},
+                                  'attachments': True, 'projects': True, 'permissionProfiles': True,
+                                  'routeTransfer': True},
                  'generation': self.runtime.generation}]
 
     def issue_ticket(self, follow_account=False):
@@ -209,6 +213,32 @@ class Bridge:
             return self.store.pair(ticket, name.strip() or 'Phone', self.owner)
         except ValueError:
             raise BridgeError(403, 'invalid_or_expired_ticket') from None
+
+    def route_ticket(self, device, scope, host, token, origin):
+        stamp = self._guard(device, scope, host)
+        now = time.monotonic()
+        self._route_tickets = {key: row for key, row in self._route_tickets.items()
+                               if row[0] > now and row[1] != device['id']}
+        if len(self._route_tickets) >= 64:
+            raise BridgeError(429, 'route_ticket_limit')
+        ticket = secrets.token_urlsafe(32)
+        self._route_tickets[digest(ticket)] = (now + 90, device['id'], stamp, origin, token)
+        return ticket
+
+    def claim_route(self, ticket, origin):
+        if not isinstance(ticket, str) or len(ticket) != 43:
+            raise BridgeError(403, 'route_ticket_expired')
+        key = digest(ticket)
+        row = self._route_tickets.get(key)
+        if not row or row[0] <= time.monotonic() or row[3] != origin:
+            raise BridgeError(403, 'route_ticket_expired')
+        del self._route_tickets[key]
+        _, device_id, stamp, _, token = row
+        self._same(stamp)
+        device = self.authenticate(token)
+        if device['id'] != device_id:
+            raise BridgeError(403, 'route_ticket_expired')
+        return {'deviceId': device_id, 'token': token, 'followAccount': device['follow_account']}
 
     def device_state(self):
         return {'devices': self.store.devices(self.owner), 'ticketPending': self.store.ticket_pending(self.owner),
@@ -247,30 +277,102 @@ class Bridge:
             # and account epoch even before the native history index catches up.
             self.owned.add(thread)
             return stamp
-        result = await self._request('thread/list', {'currentAccountOnly': True,
-                                                   'includedThreadIds': [thread], 'limit': 100})
-        self._same(stamp)
-        rows = result.get('data')
-        if not isinstance(rows, list) or not any(row.get('id') == thread for row in rows if isinstance(row, dict)):
-            raise BridgeError(403, 'thread_not_authorized')
-        self.owned.add(thread)
-        return stamp
+        for archived in (False, True):
+            self._same(stamp)
+            result = await self._request('thread/list', {
+                'currentAccountOnly': True, 'includedThreadIds': [thread], 'limit': 100,
+                'archived': archived, 'sourceKinds': self.THREAD_SOURCES,
+            }, stamp=stamp)
+            self._same(stamp)
+            if any(isinstance(row, dict) and row.get('id') == thread for row in result.get('data') or []):
+                self.owned.add(thread)
+                return stamp
+        raise BridgeError(403, 'thread_not_authorized')
 
-    async def list_threads(self, device, scope, *, cursor=None, limit=30, host_id=None):
+    async def list_threads(self, device, scope, *, cursor=None, limit=30, host_id=None,
+                           archived=False, search=None):
         stamp = self._guard(device, scope, host_id)
         if type(limit) is not int or not 1 <= limit <= 100:
             raise BridgeError(400, 'invalid_limit')
-        params = {'currentAccountOnly': True, 'limit': limit}
+        params = {'currentAccountOnly': True, 'limit': limit, 'archived': archived,
+                  'sourceKinds': self.THREAD_SOURCES}
+        if search:
+            if not isinstance(search, str) or len(search) > 200:
+                raise BridgeError(400, 'invalid_search')
+            params['searchTerm'] = search
         if cursor:
             if not isinstance(cursor, str) or len(cursor) > 4096:
                 raise BridgeError(400, 'invalid_cursor')
             params['cursor'] = cursor
-        result = await self._request('thread/list', params)
+        result = await self._request('thread/list', params, stamp=stamp)
         self._same(stamp)
         if not isinstance(result.get('data'), list):
             raise BridgeError(502, 'invalid_upstream_threads')
         self.owned.update(r['id'] for r in result['data'] if isinstance(r, dict) and isinstance(r.get('id'), str))
         return {'hostId': self.host_id, 'accountScope': scope, **result}
+
+    async def list_projects(self, device, scope, *, cursor=None, limit=50, host_id=None):
+        stamp = self._guard(device, scope, host_id)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise BridgeError(400, 'invalid_limit')
+        binding = [self.host_id, scope, None, 'projects', None]
+        params = {'limit': limit}
+        if cursor is not None:
+            params['cursor'] = self._history_cursor(binding, encoded=cursor)
+        result = await self._request('project/list', params, stamp=stamp)
+        self._same(stamp)
+        rows = result.get('data')
+        if not isinstance(rows, list):
+            raise BridgeError(502, 'invalid_upstream_projects')
+        projects = [
+            {key: row[key] for key in ('id', 'name', 'roots') if key in row}
+            for row in rows if isinstance(row, dict) and isinstance(row.get('id'), str)
+        ]
+        return {'data': projects, 'nextCursor': self._history_cursor(binding, native=result.get('nextCursor'))}
+
+    async def _permission_page(self, stamp, cwd, cursor=None):
+        params = {'limit': 100}
+        if cwd:
+            params['cwd'] = cwd
+        if cursor is not None:
+            params['cursor'] = cursor
+        result = await self._request('permissionProfile/list', params, stamp=stamp)
+        self._same(stamp)
+        if not isinstance(result.get('data'), list):
+            raise BridgeError(502, 'invalid_upstream_permissions')
+        return result
+
+    async def list_permissions(self, device, scope, *, thread=None, cursor=None, host_id=None):
+        stamp = self._guard(device, scope, host_id)
+        if thread:
+            stamp = await self.authorize_thread(device, scope, thread)
+        cwd = await self._thread_cwd(thread, stamp) if thread else None
+        binding = [self.host_id, scope, thread, 'permissions', None]
+        native = self._history_cursor(binding, encoded=cursor) if cursor is not None else None
+        result = await self._permission_page(stamp, cwd, native)
+        return {'data': result['data'], 'nextCursor': self._history_cursor(binding, native=result.get('nextCursor'))}
+
+    async def _thread_cwd(self, thread, stamp):
+        result = await self._request('thread/read', {'threadId': thread, 'includeTurns': False}, stamp=stamp)
+        self._same(stamp)
+        row = result.get('thread', {})
+        if row.get('id') != thread:
+            raise BridgeError(502, 'thread_identity_mismatch')
+        return row.get('cwd')
+
+    async def _require_permission(self, ident, thread, stamp, cwd=None):
+        if thread:
+            cwd = await self._thread_cwd(thread, stamp)
+        cursor, seen = None, set()
+        while True:
+            page = await self._permission_page(stamp, cwd, cursor)
+            if any(isinstance(row, dict) and row.get('id') == ident and row.get('allowed') is True
+                   for row in page['data']):
+                return
+            cursor = page.get('nextCursor')
+            if not cursor or cursor in seen:
+                raise BridgeError(403, 'permission_profile_unavailable')
+            seen.add(cursor)
 
     async def list_models(self, device, scope, *, cursor=None, limit=50, host_id=None):
         stamp = self._guard(device, scope, host_id)
@@ -562,7 +664,8 @@ class Bridge:
     def _command_params(self, operation, thread, payload):
         if not isinstance(payload, dict):
             raise BridgeError(400, 'invalid_payload')
-        allowed = {'thread.create': {'cwd', 'model', 'textOnly'}, 'turn.start': {'input', 'model', 'effort', 'attachmentIds'},
+        allowed = {'thread.create': {'cwd', 'model', 'textOnly', 'projectId', 'permissions'},
+                   'turn.start': {'input', 'model', 'effort', 'attachmentIds', 'permissions'},
                    'turn.steer': {'input', 'expectedTurnId', 'attachmentIds'}, 'turn.interrupt': {'turnId'},
                    'approval.respond': {'requestId', 'decision'}}[operation]
         if set(payload) - allowed:
@@ -573,7 +676,7 @@ class Bridge:
                     not isinstance(i, dict) or set(i) != {'type', 'text'} or i.get('type') != 'text'
                     or not isinstance(i.get('text'), str) or not i['text'] or len(i['text']) > 100000 for i in items):
                 raise BridgeError(400, 'text_input_required')
-        for name in ('cwd', 'model', 'effort', 'turnId', 'expectedTurnId', 'requestId'):
+        for name in ('cwd', 'model', 'effort', 'turnId', 'expectedTurnId', 'requestId', 'projectId', 'permissions'):
             if name in payload and (not isinstance(payload[name], str) or not 1 <= len(payload[name]) <= 4096):
                 raise BridgeError(400, 'invalid_' + name)
         if operation == 'turn.interrupt' and not payload.get('turnId'):
@@ -613,6 +716,8 @@ class Bridge:
             return self._public_command(previous)
         if operation != 'thread.create':
             await self.authorize_thread(device, scope, thread)
+        if 'permissions' in params:
+            await self._require_permission(params['permissions'], thread, stamp, params.get('cwd'))
         self._same(stamp)
         self._require_device(device['id'])
         attachments = params.pop('attachmentIds', [])

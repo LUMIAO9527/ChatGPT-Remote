@@ -143,7 +143,9 @@ test('Native HTML has unique IDs, accessible controls and explicit preview discl
   const html=readFileSync(new URL('../web/native.html',import.meta.url),'utf8'),ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
   assert.equal(new Set(ids).size,ids.length);assert.match(html,/id="nativePreview"[^>]*hidden>预览 · 示例数据</);
   assert.match(html,/id="nativeAddAttachment"[^>]*aria-label="添加附件"/);
-  assert.match(html,/id="nativeModelButton"[^>]*aria-label="模型设置"/);
+  assert.match(html,/id="nativeModelButton"[^>]*aria-labelledby="nativeModelCaption nativeModelLabel"/);
+  assert.match(html,/id="nativePermissionButton"[^>]*aria-labelledby="nativePermissionCaption nativePermissionLabel"/);
+  assert.match(html,/id="nativeArchived"[^>]*>已归档</);
   assert.doesNotMatch(html,/id="nativeModelShortcut"/);
   assert.match(html,/aria-label="停止当前任务"/);assert.match(html,/aria-modal="true"/);assert.match(html,/type="submit"/);
   assert.doesNotMatch(html,/cdn\.|fonts\.google|fake-connected/);

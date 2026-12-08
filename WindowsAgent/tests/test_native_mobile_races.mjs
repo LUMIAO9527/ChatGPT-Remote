@@ -23,12 +23,13 @@ function fixture(t) {
     });
     return elements.get(id);
   };
-  const old = {document:globalThis.document, location:globalThis.location,
+  const old = {document:globalThis.document, location:globalThis.location,window:globalThis.window,
                fetch:globalThis.fetch, setTimeout:globalThis.setTimeout};
   const timers = [];
   globalThis.document = {hidden:false, documentElement:{dataset:{},style:{setProperty(){}}},
                          getElementById:element};
   globalThis.location = {search:'', origin:'http://127.0.0.1:8766'};
+  globalThis.window = {innerWidth:390};
   globalThis.setTimeout = (...args) => {const timer=old.setTimeout(...args);timers.push(timer);return timer;};
   t.after(() => {
     for (const timer of timers) clearTimeout(timer);

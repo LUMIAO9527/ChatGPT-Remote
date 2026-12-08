@@ -9,8 +9,8 @@
 <meta name="theme-color" content="#212121" media="(prefers-color-scheme:dark)">
 <meta name="format-detection" content="telephone=no">
 <title>ChatGPT Remote</title>
-<link rel="stylesheet" href="/mobile.css?v=6">
-<script src="/native.js?v=6" defer></script>
+<link rel="stylesheet" href="/mobile.css?v=7">
+<script src="/native.js?v=7" defer></script>
 </head>
 <body class="native-app">
 <main id="nativePair" class="m-pair" hidden>
@@ -31,8 +31,8 @@
   <div id="nativePreview" class="m-preview-banner" hidden>预览 · 示例数据</div>
   <header class="m-topbar">
     <button id="nativeMenu" class="m-icon-button" type="button" data-action="drawer" data-icon="menu" aria-label="打开对话列表" aria-controls="nativeDrawer" aria-expanded="false"></button>
-    <button class="m-topbar-title m-context-pill" type="button" data-action="connection" aria-label="查看当前对话与电脑"><strong id="nativeTopTitle">ChatGPT Remote</strong><span class="m-host-button"><span id="nativeConnectionDot" class="m-dot" data-state="connecting"></span><span id="nativeConnectionLabel">正在连接电脑</span></span></button>
-    <div class="m-topbar-actions"><button class="m-icon-button" type="button" data-action="new" data-icon="compose" aria-label="新建对话"></button><button class="m-icon-button" type="button" data-action="settings" data-icon="more" aria-label="更多选项"></button></div>
+    <button class="m-topbar-title m-context-pill" type="button" data-action="connection" aria-labelledby="nativeTopTitle nativeConnectionLabel"><strong id="nativeTopTitle">ChatGPT Remote</strong><span class="m-host-button"><span id="nativeConnectionDot" class="m-dot" data-state="connecting"></span><span id="nativeConnectionLabel">正在连接电脑</span></span></button>
+    <div class="m-topbar-actions"><button class="m-icon-button" type="button" data-action="new" data-icon="compose" aria-label="新建对话"></button><button class="m-icon-button" type="button" data-action="settings" data-icon="settings" aria-label="设置"></button></div>
   </header>
   <div id="nativeBanner" class="m-status-banner" role="status" hidden><p id="nativeBannerText"></p><button id="nativeBannerAction" type="button">重试连接</button></div>
   <div class="m-main">
@@ -50,15 +50,22 @@
     <form id="nativeComposer" class="m-composer" data-expanded="false">
       <div id="nativeAttachments" class="m-attachments" hidden></div>
       <label class="m-sr" for="nativeMessage">发送消息</label><textarea id="nativeMessage" rows="1" maxlength="100000" placeholder="发送消息…" enterkeyhint="enter"></textarea>
-      <div class="m-composer-row"><button id="nativeAddAttachment" class="m-icon-button" type="button" data-action="attachments" data-icon="plus" aria-label="添加附件" aria-haspopup="dialog" hidden></button><button id="nativeModelButton" class="m-model-button" type="button" data-action="models" aria-label="模型设置" aria-haspopup="dialog"><span id="nativeModelLabel">默认模型</span><span data-icon="chevronDown"></span></button><span class="m-composer-spacer"></span><button id="nativeStop" class="m-send-button" type="button" data-action="stop" data-icon="stop" aria-label="停止当前任务" hidden></button><button id="nativeSend" class="m-send-button" type="submit" data-icon="arrowUp" aria-label="发送消息" disabled></button></div>
+      <div class="m-composer-row">
+        <button id="nativeAddAttachment" class="m-icon-button" type="button" data-action="attachments" data-icon="plus" aria-label="添加附件" aria-haspopup="dialog" hidden></button>
+        <button id="nativeModelButton" class="m-model-button m-composer-option" type="button" data-action="models" aria-labelledby="nativeModelCaption nativeModelLabel" aria-haspopup="dialog"><span data-icon="sliders"></span><span id="nativeModelCaption" class="m-sr">模型</span><span id="nativeModelLabel" class="m-option-label">默认模型</span></button>
+        <button id="nativePermissionButton" class="m-composer-option" type="button" data-action="permissions" aria-labelledby="nativePermissionCaption nativePermissionLabel" aria-haspopup="dialog" hidden><span data-icon="shield"></span><span id="nativePermissionCaption" class="m-sr">权限</span><span id="nativePermissionLabel" class="m-option-label">默认</span></button>
+        <span class="m-composer-spacer"></span>
+        <button id="nativeStop" class="m-send-button" type="button" data-action="stop" data-icon="stop" aria-label="停止当前任务" hidden></button>
+        <button id="nativeSend" class="m-send-button" type="submit" data-icon="arrowUp" aria-label="发送消息" disabled></button>
+      </div>
     </form>
   </footer>
 </main>
 <button id="nativeOverlay" class="m-overlay" type="button" data-action="close" aria-label="关闭面板" tabindex="-1" hidden></button>
 <aside id="nativeDrawer" class="m-drawer" role="dialog" aria-modal="true" aria-label="对话列表" hidden>
-  <header class="m-drawer-head"><div class="m-wordmark">对话</div><button class="m-icon-button" type="button" data-action="close" data-icon="close" aria-label="关闭对话列表"></button></header>
+  <header class="m-drawer-head"><div class="m-wordmark">对话</div><button class="m-icon-button" type="button" data-action="new" data-icon="compose" aria-label="新建对话"></button><button class="m-icon-button" type="button" data-action="close" data-icon="close" aria-label="关闭对话列表"></button></header>
   <label class="m-search"><span data-icon="search"></span><input id="nativeSearch" type="search" placeholder="搜索对话" autocomplete="off" aria-label="搜索对话"></label>
-  <button class="m-new-thread" type="button" data-action="new"><span data-icon="compose"></span>新建对话</button>
+  <div class="m-thread-filter" role="group" aria-label="对话范围"><button id="nativeRecent" type="button" aria-pressed="true">全部对话</button><button id="nativeArchived" type="button" aria-pressed="false">已归档</button></div>
   <nav id="nativeThreadList" class="m-thread-list" aria-label="历史对话"></nav>
   <footer class="m-drawer-footer"><button class="m-device-summary" type="button" data-action="connection"><span class="m-device-avatar" data-icon="monitor"></span><span id="nativeDrawerHost">我的电脑</span></button><button class="m-icon-button" type="button" data-action="settings" data-icon="settings" aria-label="设置"></button></footer>
 </aside>

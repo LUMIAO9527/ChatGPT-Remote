@@ -45,6 +45,16 @@ class ProductRuntime(FakeRuntime):
         await super().connect()
 
     async def request(self, method, params=None, **kwargs):
+        if method in ('project/list', 'permissionProfile/list'):
+            before_send = kwargs.get('before_send')
+            if before_send:
+                before_send()
+            self.calls.append((method,copy.deepcopy(params)))
+            if method == 'project/list':
+                return {'data':[{'id':'test-project', 'name':'Test project',
+                                  'roots':[], 'metadata':{'ignored':'synthetic'}}]}
+            return {'data':[{'id':':workspace','allowed':True},
+                            {'id':':danger-full-access','allowed':False}]}
         if method == 'model/list':
             self.calls.append((method, copy.deepcopy(params)))
             result = {'data': [{'id': 'synthetic-other' if params.get('cursor') else 'synthetic-model',
@@ -155,6 +165,53 @@ class NativeProductTests(unittest.IsolatedAsyncioTestCase):
         result = await self.bridge.list_models(self.device, self.scope)
         self.assertEqual(result['data'][0]['displayName'], 'Changed upstream model name')
         self.assertEqual(sum(m == 'model/list' for m, _ in self.runtime.calls), 2)
+
+    async def test_native_sidebar_projects_archives_and_search_keep_account_scope(self):
+        self.assertEqual((await self.client.get('/v1/projects',params=self.query())).status,401)
+        reply = await self.client.get('/v1/projects',headers=self.headers,params=self.query())
+        self.assertEqual((await reply.json())['data'],[{'id':'test-project','name':'Test project','roots':[]}])
+        reply = await self.client.get('/v1/threads',headers=self.headers,
+                                      params=self.query(archived='true',search='example'))
+        self.assertEqual(reply.status,200)
+        method, params = self.runtime.calls[-1]
+        self.assertEqual(method,'thread/list')
+        self.assertIs(params['currentAccountOnly'],True)
+        self.assertIs(params['archived'],True)
+        self.assertEqual(params['searchTerm'],'example')
+
+    async def test_permission_profile_requires_the_native_runtime_to_allow_it(self):
+        reply = await self.client.get('/v1/permissions',headers=self.headers,
+                                      params=self.query(threadId='thread-a'))
+        self.assertEqual(reply.status,200)
+        self.assertEqual((await reply.json())['data'][0]['id'],':workspace')
+        payload = {'commandId':'permission-test','hostId':'local','accountScope':self.scope,
+                   'threadId':'thread-a','operation':'turn.start','payload':{
+                       'input':[{'type':'text','text':'fixture only'}],'permissions':':danger-full-access',
+                   }}
+        reply = await self.client.post('/v1/commands',headers=self.headers,json=payload)
+        self.assertEqual(reply.status,403)
+        self.assertFalse(any(method=='turn/start' for method,_ in self.runtime.calls))
+        payload['payload']['permissions'] = ':workspace'
+        reply = await self.client.post('/v1/commands',headers=self.headers,json=payload)
+        self.assertEqual((await reply.json())['state'],'acknowledged')
+        self.assertEqual(self.runtime.calls[-1][1]['permissions'],':workspace')
+
+    async def test_route_ticket_reuses_one_device_and_requires_the_intended_origin_once(self):
+        origin = 'https://lan.example'
+        reply = await self.client.post('/v1/routes/ticket',headers=self.headers,
+                                       params=self.query(),json={'origin':origin})
+        ticket = (await reply.json())['ticket']
+        self.assertNotEqual(ticket,self.token)
+        payload = {'ticket':ticket,'origin':'https://other.example'}
+        reply = await self.client.post('/v1/routes/claim',json=payload)
+        self.assertEqual(reply.status,403)
+        payload['origin'] = origin
+        reply = await self.client.post('/v1/routes/claim',json=payload)
+        value = await reply.json()
+        self.assertEqual(value['deviceId'],self.device['id'])
+        self.assertEqual(value['token'],self.token)
+        reply = await self.client.post('/v1/routes/claim',json=payload)
+        self.assertEqual(reply.status,403)
 
     async def test_late_model_response_cannot_cross_an_account_switch(self):
         self.runtime.block_models = True
