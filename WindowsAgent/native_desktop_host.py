@@ -115,6 +115,31 @@ def child_environment(real_binary: Path) -> dict[str, str]:
     return env
 
 
+def launched_by_desktop(real_binary: Path) -> bool:
+    """Only the official ChatGPT executable may select the NX shared transport."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    parent = kernel.OpenProcess(0x1000, False, os.getppid())  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not parent:
+        return False
+    try:
+        path = ctypes.create_unicode_buffer(32768)
+        size = wintypes.DWORD(len(path))
+        if not kernel.QueryFullProcessImageNameW(parent, 0, path, ctypes.byref(size)):
+            return False
+        desktop = real_binary.parent.parent / "ChatGPT.exe"
+        return Path(path.value).resolve() == desktop.resolve()
+    finally:
+        kernel.CloseHandle(parent)
+
+
 @contextlib.contextmanager
 def system_dll_search():
     if not getattr(sys, "frozen", False):
@@ -240,6 +265,10 @@ def publish_listener(path: Path, pid: int, endpoint: str) -> None:
         pending.unlink(missing_ok=True)
 
 
+class DesktopHostUnavailable(WrapperError):
+    """The shared listener failed before the adapter could read desktop input."""
+
+
 async def run_host(binary: Path, arguments: list[str], endpoint: str, token: str, status: Path) -> None:
     port = int(endpoint.rpartition(":")[2])
     try:
@@ -247,18 +276,26 @@ async def run_host(binary: Path, arguments: list[str], endpoint: str, token: str
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             probe.bind(("127.0.0.1", port))
     except OSError:
-        raise WrapperError("desktop_app_server_port_in_use") from None
-    with system_dll_search():
-        child = await asyncio.create_subprocess_exec(
-            str(binary), *arguments, env=child_environment(binary), stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        raise DesktopHostUnavailable("desktop_app_server_port_in_use") from None
+    child = None
+    listening = False
     try:
+        with system_dll_search():
+            child = await asyncio.create_subprocess_exec(
+                str(binary), *arguments, env=child_environment(binary), stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         with runtime_job(child.pid):
             await wait_for_runtime(child, endpoint)
             publish_listener(status, child.pid, endpoint)
+            listening = True
             await relay({"endpoint": endpoint}, bearer_token=token)
+    except (WrapperError, OSError, TimeoutError, aiohttp.ClientError) as error:
+        if listening:
+            raise
+        code = str(error) if isinstance(error, WrapperError) else "desktop_app_server_start_failed"
+        raise DesktopHostUnavailable(code) from error
     finally:
-        if child.returncode is None:
+        if child is not None and child.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 child.terminate()
             await asyncio.wait_for(child.wait(), 4)
@@ -277,15 +314,25 @@ def main() -> int:
         if not path:
             raise WrapperError("desktop_host_config_required")
         binary, endpoint, token = load_host(Path(path))
-        kind, arguments = app_server_command(sys.argv[1:], endpoint, token)
-        if kind == "query":
-            with system_dll_search():
-                return asyncio.run(run_query({"realCodexBinary": str(binary)}, arguments))
-        if kind == "setup":
-            with system_dll_search():
-                return subprocess.call([str(binary), *arguments], env=child_environment(binary))
-        asyncio.run(run_host(binary, arguments, endpoint, token, Path(path).resolve().with_name('desktop-listener.json')))
-        return 0
+        requested = sys.argv[1:]
+        if launched_by_desktop(binary):
+            try:
+                kind, arguments = app_server_command(requested, endpoint, token)
+            except WrapperError as error:
+                diagnostic(str(error))
+            else:
+                if kind == "query":
+                    with system_dll_search():
+                        return asyncio.run(run_query({"realCodexBinary": str(binary)}, arguments))
+                if kind == "serve":
+                    try:
+                        asyncio.run(run_host(binary, arguments, endpoint, token,
+                                             Path(path).resolve().with_name('desktop-listener.json')))
+                        return 0
+                    except DesktopHostUnavailable as error:
+                        diagnostic(str(error))
+        with system_dll_search():
+            return subprocess.call([str(binary), *requested], env=child_environment(binary))
     except WrapperError as error:
         diagnostic(str(error))
         return 2
