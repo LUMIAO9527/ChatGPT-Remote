@@ -86,9 +86,11 @@ codex plugin add chatgpt-remote@chatgpt-remote-local
 - 手机优先显示对话文字，按需切换画面；支持项目和对话切换、回复中排队、手机文件上传。
 - 设置提供开机自启、外观、版本更新和联系与支持。
 
-## 鸿蒙原生客户端（预览）
+## 鸿蒙原生客户端
 
-[ChatGPTRemote-HM](../ChatGPTRemote-HM) 用 ArkUI 重写了手机端：地址 + 配对码连接、当前对话、发送回执、工作过程折叠、会话抽屉、窗口选择与电脑画面点击。0.1.0 已在独立模拟器对 `--mock` Agent 实测配对、读取、发送和画面操作；真机签名、附件与模型面板待补。
+[HarmonyApp](HarmonyApp/) 通过 NX 的原生接口显示会话、模型和实时回复。使用任一线路扫码或粘贴链接配对一次，之后从「电脑连接」切换到公网中继、Tailscale 或 Wi-Fi。
+
+用 DevEco Studio 打开 `HarmonyApp`。调试包可在模拟器运行，真机使用相应设备的调试签名。 [ChatGPTnx 配对说明](https://github.com/LUMIAO9527/ChatGPTnx/blob/main/USAGE.md#远程连接)
 
 ## 结构化读取（实验）
 

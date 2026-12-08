@@ -1,10 +1,13 @@
 import { UIAbility, Configuration, ConfigurationConstant, Want } from '@kit.AbilityKit';
-import { window } from '@kit.ArkUI';
+import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { ThemeStore } from '../store/ThemeStore';
 import { Layout } from '../common/Layout';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
+  private keyboardHeightChanged = (height: number): void => {
+    AppStorage.setOrCreate<boolean>('keyboardVisible', height > 0);
+  };
 
   private captureLink(want: Want): void {
     if (want.uri?.startsWith('chatgptremote://pair?url=')) {
@@ -41,8 +44,17 @@ export default class EntryAbility extends UIAbility {
       this.mainWindow=main;
       main.setWindowLayoutFullScreen(true).catch(() => {});
       main.on('windowSizeChange',(size: window.Size) => Layout.onResize(size.width,size.height));
+      main.on('keyboardHeightChange', this.keyboardHeightChanged);
       this.setBars();
     }).catch(() => {});
-    stage.loadContent('pages/Index',() => {});
+    stage.loadContent('pages/Index',(error) => {
+      if (!error.code) stage.getMainWindowSync().getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    });
+  }
+
+  onWindowStageDestroy(): void {
+    this.mainWindow?.off('keyboardHeightChange', this.keyboardHeightChanged);
+    this.mainWindow = null;
+    this.keyboardHeightChanged(0);
   }
 }

@@ -1,21 +1,22 @@
-import { http } from '@kit.NetworkKit';
+import { connection, http } from '@kit.NetworkKit';
 import { util, url } from '@kit.ArkTS';
 
-export interface PairTarget {
+export interface ConnectionRoute {
   origin: string;
-  ticket: string;
   mode: string;
   route: string;
   ca: string;
+  wifiPrefix?: number;
 }
 
-export interface SavedComputer {
-  origin: string;
-  mode: string;
-  route: string;
-  ca: string;
+export interface PairTarget extends ConnectionRoute {
+  ticket: string;
+}
+
+export interface SavedComputer extends ConnectionRoute {
   token: string;
   name: string;
+  hostId?: string;
 }
 
 export interface NxHost {
@@ -151,6 +152,7 @@ export interface NxReply {
   code?: string;
   token?: string;
   hosts?: NxHost[];
+  routes?: ConnectionRoute[];
   thread?: NxThread;
   pendingApprovals?: NxApproval[];
   data?: NxThread[];
@@ -178,10 +180,70 @@ export class NxConnectionError extends Error {
   }
 }
 
+function ipv4(value: string): number | undefined {
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return undefined;
+  const octets = value.split('.').map((part: string) => Number(part));
+  if (octets.some((octet: number) => octet > 255)) return undefined;
+  return octets.reduce((address: number, octet: number) => (address << 8) | octet, 0) >>> 0;
+}
+
+async function wifiSubnetMismatch(target: ConnectionRoute): Promise<boolean> {
+  if (target.wifiPrefix === undefined) return false;
+  const host = ipv4(url.URL.parseURL(target.origin).hostname);
+  if (host === undefined) return false;
+  const shift = 32 - target.wifiPrefix;
+  let foundWifiAddress = false;
+  try {
+    for (const handle of await connection.getAllNets()) {
+      const caps = await connection.getNetCapabilities(handle);
+      if (!caps.bearerTypes.includes(connection.NetBearType.BEARER_WIFI)) continue;
+      const properties = await connection.getConnectionProperties(handle);
+      for (const link of properties.linkAddresses) {
+        const address = ipv4(link.address.address);
+        if (address === undefined || (address >>> 16) === 0xa9fe) continue;
+        foundWifiAddress = true;
+        if ((address >>> shift) === (host >>> shift)) return false;
+      }
+    }
+  } catch (_) {
+    return false;
+  }
+  return foundWifiAddress;
+}
+
+function validTransport(mode: string, route: string, ca: string): boolean {
+  return ['tailscale', 'wifi', 'relay'].includes(mode) &&
+    (!route || (mode === 'relay' && /^[a-f0-9]{32}$/.test(route))) &&
+    (!ca || (mode !== 'tailscale' && /^[A-Za-z0-9_-]{64,2000}$/.test(ca))) &&
+    (mode !== 'wifi' || !!ca);
+}
+
+export function readRoutes(routes: ConnectionRoute[]): ConnectionRoute[] {
+  const result: ConnectionRoute[] = [];
+  if (!Array.isArray(routes)) return result;
+  for (const row of routes.slice(0, 3)) {
+    if (!row || typeof row.origin !== 'string' || typeof row.mode !== 'string' ||
+      result.some((saved: ConnectionRoute) => saved.mode === row.mode)) continue;
+    try {
+      const address = url.URL.parseURL(row.origin);
+      const route = row.route ?? '';
+      const ca = row.ca ?? '';
+      if (address.protocol !== 'https:' || !address.hostname || address.origin !== row.origin ||
+        !validTransport(row.mode, route, ca)) continue;
+      const endpoint: ConnectionRoute = {origin: address.origin, mode: row.mode, route: route, ca: ca};
+      if (row.wifiPrefix !== undefined && row.mode === 'wifi' && Number.isInteger(row.wifiPrefix)
+        && row.wifiPrefix >= 8 && row.wifiPrefix <= 30) endpoint.wifiPrefix = row.wifiPrefix;
+      result.push(endpoint);
+    } catch (_) {}
+  }
+  return result;
+}
+
 export class NativeGateway {
   private computer: SavedComputer;
   private host: NxHost | null = null;
   private stream: http.HttpRequest | null = null;
+  routes: ConnectionRoute[] | undefined = undefined;
 
   constructor(computer: SavedComputer) {
     this.computer = computer;
@@ -200,18 +262,20 @@ export class NativeGateway {
     const mode = parsed.params.get('mode') ?? 'tailscale';
     const route = parsed.params.get('route') ?? '';
     const ca = parsed.params.get('ca') ?? '';
-    if (!['tailscale','wifi','relay'].includes(mode) ||
-      (route.length > 0 && (mode !== 'relay' || !/^[a-f0-9]{32}$/.test(route))) ||
-      (ca.length > 0 && (!/^[A-Za-z0-9_-]{64,2000}$/.test(ca) || mode === 'tailscale')) ||
-      (mode === 'wifi' && ca.length === 0)) {
+    const prefix = Number(parsed.params.get('prefix') ?? '');
+    if (!validTransport(mode, route, ca)) {
       throw new Error('配对链接的连接方式无效');
     }
-    return { origin: parsed.origin, ticket: ticket, mode: mode, route: route, ca: ca };
+    const target: PairTarget = { origin: parsed.origin, ticket: ticket, mode: mode, route: route, ca: ca };
+    if (mode === 'wifi' && Number.isInteger(prefix) && prefix >= 8 && prefix <= 30) target.wifiPrefix = prefix;
+    return target;
   }
 
   static async pair(target: PairTarget, name: string): Promise<SavedComputer> {
+    if (await wifiSubnetMismatch(target)) throw new NxConnectionError('wifi_subnet_mismatch', 0);
     const computer: SavedComputer = {
-      origin: target.origin, mode: target.mode, route: target.route, ca: target.ca, token: '', name: name
+      origin: target.origin, mode: target.mode, route: target.route, ca: target.ca,
+      wifiPrefix: target.wifiPrefix, token: '', name: name
     };
     const client = new NativeGateway(computer);
     const body: NxPairBody = { ticket: target.ticket, name: name };
@@ -269,11 +333,22 @@ export class NativeGateway {
   }
 
   async connect(): Promise<NxHost> {
+    if (await wifiSubnetMismatch(this.computer)) throw new NxConnectionError('wifi_subnet_mismatch', 0);
     const reply = await this.request('/v1/hosts');
     const chosen = reply.hosts?.[0];
     if (!chosen || chosen.status !== 'connected' || !chosen.accountScope) throw new Error('电脑端 ChatGPT 尚未连接');
+    if (this.computer.hostId && this.computer.hostId !== chosen.hostId) {
+      throw new NxConnectionError('host_mismatch', 0);
+    }
+    this.routes = reply.routes === undefined ? undefined : readRoutes(reply.routes);
     this.host = chosen;
     return chosen;
+  }
+
+  async discover(hostId: string): Promise<ConnectionRoute[] | undefined> {
+    const reply = await this.request('/v1/hosts');
+    if (reply.hosts?.[0]?.hostId === hostId && reply.routes !== undefined) return readRoutes(reply.routes);
+    return undefined;
   }
 
   threads(cursor: string = ''): Promise<NxReply> {

@@ -131,6 +131,7 @@
       this.approvals=new Map();this.pending=new Map();this.models=[];this.selectedModel='';this.selectedEffort='';this.modelCursor=null;
       this.connected=false;this.hydrating=false;this.eventBuffer=[];this.stream=null;this.streamReady=false;this.cursor='';this.retryTimer=null;
       this.panel='';this.panelOpener=null;this.draftCwd='';this.creating=false;this.toastTimer=null;this.threadLoading=false;this.connectionAttempt=0;
+      this.viewportFrame=0;this.viewportWidth=window.innerWidth;
       this.previewApi=this.preview?new PreviewAPI(this):null;
     }
     context(){return {hostId:this.host?.hostId,scope:this.scope,epoch:this.epoch};}
@@ -176,6 +177,7 @@
       $('nativeMessage').addEventListener('input',()=>{this.draftSave();this.resizeComposer();});
       $('nativeComposer').addEventListener('focusin',()=>this.renderComposer());
       $('nativeComposer').addEventListener('focusout',()=>requestAnimationFrame(()=>this.renderComposer()));
+      $('nativeMessage').addEventListener('transitionend',event=>{if(event.propertyName==='width')this.measureComposer();});
       const modelButton=$('nativeModelButton');
       modelButton.addEventListener('pointerdown',()=>modelButton.focus({preventScroll:true}));
       $('nativeMessage').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.isComposing){event.preventDefault();this.send();}});
@@ -190,11 +192,15 @@
         if(event.key==='Tab'){const root=this.panel==='drawer'?$('nativeDrawer'):$('nativeSheet');const list=Array.from(root.querySelectorAll('button:not([disabled]),input:not([disabled]),a[href],summary')).filter(el=>!el.hidden);if(!list.length)return;const first=list[0],last=list[list.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}});
     }
     viewport(){
-      const viewport=window.visualViewport, height=viewport?.height||window.innerHeight;
-      const style=document.documentElement.style, changed=style.getPropertyValue('--viewport-height')!==height+'px';
-      style.setProperty('--viewport-height',height+'px');
-      style.setProperty('--viewport-bottom',Math.max(0,window.innerHeight-height-(viewport?.offsetTop||0))+'px');
-      if(changed)this.resizeComposer();
+      if(this.viewportFrame)return;
+      this.viewportFrame=requestAnimationFrame(()=>{
+        this.viewportFrame=0;
+        const viewport=window.visualViewport, height=viewport?.height||window.innerHeight, width=window.innerWidth;
+        if(width!==this.viewportWidth){this.viewportWidth=width;this.measureComposer();}
+        const style=document.documentElement.style;
+        style.setProperty('--viewport-height',height+'px');
+        style.setProperty('--viewport-bottom',Math.max(0,window.innerHeight-height-(viewport?.offsetTop||0))+'px');
+      });
     }
     setTheme(theme){this.theme=['light','dark'].includes(theme)?theme:'system';if(this.theme==='system')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=this.theme;storeSet(PREFS,this.theme);}
     async copy(value){try{await navigator.clipboard.writeText(value);this.toast('已复制');}catch(_){const area=node('textarea');area.value=value;area.style.cssText='position:fixed;left:-9999px';document.body.append(area);area.select();try{if(!document.execCommand('copy'))throw new Error();this.toast('已复制');}catch(__){this.toast('请长按文字进行复制');}area.remove();}}
@@ -441,17 +447,21 @@
       const settingsModel=$('nativeSettingsModel');
       if(settingsModel)settingsModel.disabled=modelLocked;
       const focus=document.activeElement;
-      $('nativeComposer').dataset.expanded=String(hasInput||focus===input||focus===modelButton);
+      const expanded=hasInput||focus===input||focus===modelButton;
+      $('nativeComposer').dataset.expanded=String(expanded);
+      modelButton.inert=!expanded;
       this.renderHeader();
     }
     resizeComposer(){
-      const input=$('nativeMessage'), viewport=window.visualViewport?.height||window.innerHeight;
-      const limit=Math.min(180,Math.max(44,Math.floor(viewport*.28)));
-      input.style.height='auto';
-      const height=Math.max(44,Math.min(input.scrollHeight,limit));
-      input.style.height=height+'px';
-      $('nativeComposer').style.setProperty('--m-input-height',height+'px');
       this.renderComposer();
+      this.measureComposer();
+    }
+    measureComposer(){
+      const input=$('nativeMessage');
+      input.style.height='0px';
+      const height=Math.max(44,Math.min(input.scrollHeight,180));
+      input.style.removeProperty('height');
+      $('nativeComposer').style.setProperty('--m-input-height',height+'px');
     }
     disconnectStream(){if(this.stream)this.stream.abort();this.stream=null;this.streamReady=false;if(this.previewApi)this.previewApi.listener=null;}
     openStream(threadId,context,view,after='') {

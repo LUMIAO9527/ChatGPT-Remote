@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { curves } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { scanBarcode } from '@kit.ScanKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -9,8 +10,8 @@ import { Palette } from '../common/Theme';
 import { Prefs } from '../store/Prefs';
 import { ComputerVault } from '../store/ComputerVault';
 import {
-  NativeGateway, NxConnectionError, NxApproval, NxCommandPayload, NxContent, NxEvent, NxFile, NxItem,
-  NxModel, NxThread, SavedComputer
+  ConnectionRoute, NativeGateway, NxConnectionError, NxApproval, NxCommandPayload, NxContent, NxEvent, NxFile,
+  NxHost, NxItem, NxModel, NxThread, SavedComputer, readRoutes
 } from '../net/NativeGateway';
 
 interface PendingCommand { id: string; thread: string; operation: string; }
@@ -30,6 +31,7 @@ function effortName(value: string): string {
 function routeName(value: string): string {
   return value === 'relay' ? '公网中继' : value === 'wifi' ? 'Wi-Fi' : 'Tailscale';
 }
+const ROUTE_MODES: string[] = ['relay', 'tailscale', 'wifi'];
 function titleOf(thread: NxThread): string { return thread.name || thread.preview || '新对话'; }
 function messageOf(item: NxItem): string {
   if (item.text) return item.text;
@@ -44,6 +46,7 @@ struct Index {
   @StorageLink('isDark') darkTheme: boolean = false;
   @StorageLink('safeTop') layoutTop: number = Layout.topInset();
   @StorageLink('safeBottom') layoutBottom: number = Layout.bottomInset();
+  @StorageLink('keyboardVisible') @Watch('keyboardChanged') keyboardVisible: boolean = false;
   @State wide: boolean = false;
   @StorageLink('pairLink') @Watch('acceptLink') pairLink: string = '';
   @State computer: SavedComputer | null = null;
@@ -51,6 +54,9 @@ struct Index {
   @State sheetOpen: boolean = false;
   @State sheetKind: string = 'pair';
   @State pairText: string = '';
+  @State routes: ConnectionRoute[] = [];
+  @State routeNotice: string = '';
+  @State repairing: boolean = false;
   @State notice: string = '';
   @State sideOpen: boolean = false;
 
@@ -63,6 +69,7 @@ struct Index {
   @State modelId: string = '';
   @State effort: string = '';
   @State input: string = '';
+  @State editingMessage: boolean = false;
   @State files: NxFile[] = [];
   @State turn: string = '';
   @State busy: boolean = false;
@@ -77,6 +84,7 @@ struct Index {
   private pending: PendingCommand | null = null;
   private retry: number = 0;
   private scroller: Scroller = new Scroller();
+  private editor: TextAreaController = new TextAreaController();
   private follow: boolean = true;
   private drafts: Map<string,string> = new Map<string,string>();
 
@@ -85,6 +93,11 @@ struct Index {
       this.acceptLink();
       this.computer = ComputerVault.load();
       if (this.computer) {
+        const hostId = this.computer.hostId;
+        if (hostId) {
+          try { this.routes = readRoutes(JSON.parse(Prefs.getString('routes:' + hostId, '[]')) as ConnectionRoute[]); }
+          catch (_) {}
+        }
         this.api = new NativeGateway(this.computer);
         this.connect();
       }
@@ -98,6 +111,11 @@ struct Index {
     this.api?.stop();
   }
   onBackPress(): boolean {
+    if (this.editingMessage && !this.sheetOpen) {
+      this.editor.stopEditing();
+      this.editMessage(false);
+      return true;
+    }
     if (this.sideOpen) { this.sideOpen=false; return true; }
     if (this.thread) { this.home(); return true; }
     return false;
@@ -106,6 +124,7 @@ struct Index {
   private colors(): Palette { return new Palette(this.darkTheme); }
   private errorMessage(error: Error): string {
     if (error instanceof NxConnectionError) {
+      if (error.message === 'wifi_subnet_mismatch') return '请加入电脑所在的局域网，或连接电脑热点';
       if (error.message === 'invalid_or_expired_ticket') return '配对码已过期，请在电脑上刷新';
       if (error.status === 401 || error.status === 403) return '请重新配对这台电脑';
     }
@@ -115,7 +134,7 @@ struct Index {
     if (!this.pairLink.startsWith('chatgptremote://pair?url=')) return;
     const link=this.pairLink.slice('chatgptremote://pair?url='.length);
     this.pairLink='';
-    try { this.pairText=decodeURIComponent(link); this.openSheet('pair'); } catch (_) {}
+    try { this.pairText=decodeURIComponent(link); this.repairing=true; this.openSheet('pair'); } catch (_) {}
   }
   private async scan(): Promise<void> {
     try {
@@ -134,6 +153,9 @@ struct Index {
       this.home();
       this.computer=computer;
       this.api=new NativeGateway(computer);
+      this.routes=[];
+      this.routeNotice='';
+      this.repairing=false;
       this.scope='';
       this.pairText='';
       this.sheetOpen=false;
@@ -147,13 +169,64 @@ struct Index {
     this.notice='连接中断，正在重连';
     this.retry=setTimeout(() => this.connect(),2500);
   }
-  private async connect(): Promise<void> {
+  private updateRoutes(hostId: string, routes: ConnectionRoute[] | undefined): void {
+    if (routes === undefined) return;
+    const value = JSON.stringify(routes);
+    if (value !== JSON.stringify(this.routes)) {
+      this.routes = routes;
+      Prefs.setString('routes:' + hostId, value);
+    }
+  }
+
+  private async refreshRoutes(): Promise<void> {
+    const api = this.api;
+    const hostId = this.computer?.hostId;
+    if (!api || !hostId || !this.online) return;
+    try {
+      const routes = await api.discover(hostId);
+      if (this.api === api) this.updateRoutes(hostId, routes);
+    } catch (_) {}
+  }
+
+  private async switchRoute(mode: string): Promise<void> {
+    const previous = this.computer;
+    const endpoint = this.routes.find((value: ConnectionRoute) => value.mode === mode);
+    if (!previous?.hostId || !endpoint || previous.mode === mode || this.busy) return;
+    const candidate: SavedComputer = {
+      origin: endpoint.origin, mode: mode, route: endpoint.route, ca: endpoint.ca, wifiPrefix: endpoint.wifiPrefix,
+      token: previous.token, name: previous.name, hostId: previous.hostId
+    };
+    this.busy = true;
+    this.routeNotice = '';
+    try {
+      const api = new NativeGateway(candidate);
+      const host = await api.connect();
+      if (this.computer !== previous) return;
+      ComputerVault.save(candidate);
+      clearTimeout(this.retry);
+      this.api?.stop();
+      this.computer = candidate;
+      this.api = api;
+      await this.connect(host);
+    } catch (error) {
+      this.routeNotice = (error as Error).message === 'wifi_subnet_mismatch'
+        ? this.errorMessage(error as Error) : '无法通过' + routeName(mode) + '连接';
+    } finally { this.busy = false; }
+  }
+
+  private async connect(verified?: NxHost): Promise<void> {
     const api=this.api;
     if (!api) return;
     const epoch=++this.viewEpoch, id=this.thread?.id ?? '';
     try {
-      const host=await api.connect();
+      const host=verified ?? await api.connect();
       if (epoch!==this.viewEpoch) return;
+      const saved = this.computer;
+      if (saved && !saved.hostId) {
+        saved.hostId = host.hostId;
+        ComputerVault.save(saved);
+      }
+      this.updateRoutes(host.hostId, api.routes);
       const scope=host.hostId+'/'+(host.accountScope ?? '');
       const same=scope===this.scope;
       if (!same) { this.thread=null; this.cursor=''; this.items=[]; this.approvals=[]; this.drafts.clear(); }
@@ -166,7 +239,9 @@ struct Index {
       this.threads=roster.data ?? [];
       this.nextThreads=roster.nextCursor ?? '';
       this.models=models;
-      this.selectModel(models.find((model: NxModel) => !!model.isDefault) ?? models[0]);
+      if (!same || !models.some((model: NxModel) => model.model === this.modelId)) {
+        this.selectModel(models.find((model: NxModel) => !!model.isDefault) ?? models[0]);
+      }
       this.online=true;
       this.notice='';
       if (same && id) await this.openThread(id,false);
@@ -174,7 +249,7 @@ struct Index {
       if (epoch!==this.viewEpoch) return;
       const issue=error as NxConnectionError;
       if (issue.status===401 || issue.status===403) {
-        this.online=false; this.notice='请重新配对这台电脑'; this.openSheet('pair');
+        this.online=false; this.notice='请重新配对这台电脑'; this.repairing=true; this.openSheet('pair');
       } else this.reconnect();
     }
   }
@@ -283,6 +358,24 @@ struct Index {
   }
   private latest(): void {
     if (this.follow) setTimeout(() => { if (this.follow) this.scroller.scrollEdge(Edge.Bottom); },20);
+  }
+
+  private composerExpanded(): boolean {
+    return this.editingMessage || !!this.input || this.files.length > 0;
+  }
+
+  private editMessage(editing: boolean): void {
+    if (this.editingMessage === editing) return;
+    this.getUIContext().animateTo({duration: 230, curve: curves.cubicBezierCurve(0.2, 0, 0, 1)}, () => {
+      this.editingMessage = editing;
+    });
+  }
+
+  private keyboardChanged(): void {
+    if (!this.keyboardVisible && this.editingMessage) {
+      this.editor.stopEditing();
+      this.editMessage(false);
+    }
   }
   private async earlier(): Promise<void> {
     if (!this.api || !this.thread || !this.nextItems) return;
@@ -533,36 +626,71 @@ struct Index {
           },(file: NxFile)=>file.id)
         }
       }
-      Row({space:6}) {
-        this.icon($r('sys.symbol.plus'),'添加附件',() => {this.openSheet('attachments');})
-        TextArea({text:this.input,placeholder:'输入消息…'}).layoutWeight(1).height(44).fontSize(15)
-          .fontColor(this.colors().text).placeholderColor(this.colors().textSub).backgroundColor(Color.Transparent)
-          .onChange((value: string)=>{this.input=value;})
-        this.icon($r('sys.symbol.arrow_up'),
-          this.turn && !this.input?'停止':'发送',() => {
-            if(this.turn && !this.input && !this.files.length)this.stopTurn(); else this.send();
-          })
-      }.padding(5).backgroundColor(this.colors().surface).borderRadius(25).width('100%')
-      Button(this.modelName()+(this.effort?'  ·  '+effortName(this.effort):'')).height(30).fontSize(12)
-        .backgroundColor(Color.Transparent).fontColor(this.colors().textSub)
-        .enabled(this.models.length>0).onClick(() => {this.openSheet('model');})
+      Stack({alignContent:Alignment.TopStart}) {
+        Column() {
+          Blank().height(this.composerExpanded() ? 66 : 0)
+          Row({space:5}) {
+            this.icon($r('sys.symbol.plus'),'添加附件',() => {this.openSheet('attachments');})
+            Button(this.modelName()+(this.effort?'  ·  '+effortName(this.effort):'')).height(34).fontSize(12)
+              .backgroundColor(Color.Transparent).fontColor(this.colors().textSub)
+              .opacity(this.composerExpanded() ? 1 : 0)
+              .accessibilityLevel(this.composerExpanded() ? 'auto' : 'no')
+              .enabled(this.composerExpanded() && this.models.length>0).onClick(() => {this.openSheet('model');})
+            Blank()
+            this.icon($r('sys.symbol.arrow_up'),
+              this.turn && !this.input?'停止':'发送',() => {
+                if(this.turn && !this.input && !this.files.length)this.stopTurn(); else this.send();
+              })
+          }.width('100%').height(44)
+        }.width('100%')
+        Column() {
+          TextArea({text:this.input,placeholder:'输入消息…',controller:this.editor})
+            .id('message-editor').width('100%').height(this.composerExpanded() ? 66 : 44)
+            .fontSize(15).lineHeight(21).padding({left:0,right:0,top:11,bottom:6})
+            .fontColor(this.colors().text).placeholderColor(this.colors().textSub).backgroundColor(Color.Transparent)
+            .onFocus(() => this.editMessage(true)).onBlur(() => this.editMessage(false))
+            .onEditChange((editing: boolean) => this.editMessage(editing))
+            .onChange((value: string) => {this.input=value;})
+        }.width('100%').padding({left:this.composerExpanded() ? 13 : 50,right:this.composerExpanded() ? 13 : 50})
+          .hitTestBehavior(HitTestMode.Transparent)
+      }.padding(5).backgroundColor(this.colors().surface).borderRadius(this.composerExpanded() ? 24 : 27)
+        .width('100%')
     }.padding({left:14,right:14,bottom:6}).width('100%').constraintSize({maxWidth:820}).alignItems(HorizontalAlign.Start)
   }
   @Builder
   private pairSheet() {
     Column({space:10}) {
-      Button('扫码配对').width('100%').height(46).backgroundColor(this.colors().accent)
-        .enabled(!this.busy).onClick(() => this.scan())
-      TextInput({text:this.pairText,placeholder:'粘贴配对链接'}).height(46)
-        .backgroundColor(this.colors().surface).fontColor(this.colors().text).onChange((value: string)=>{this.pairText=value;})
-      Button(this.busy?'正在连接…':'连接').width('100%').fontColor(this.colors().text)
-        .backgroundColor(this.colors().surface).enabled(!this.busy && !!this.pairText.trim()).onClick(() => this.pair())
-      if (this.notice) Text(this.notice).fontSize(13).fontColor(this.colors().textSub)
       if (this.computer) {
-        Button('移除此配对').backgroundColor(Color.Transparent).fontColor(this.colors().danger).onClick(() => {
-          ComputerVault.clear(); this.home(); this.api=null; this.computer=null; this.online=false;
-          this.threads=[]; this.models=[];
-        })
+        Row({space:6}) {
+          ForEach(ROUTE_MODES, (mode: string) => {
+            Button(routeName(mode)).layoutWeight(1).height(42)
+              .fontSize(14).borderRadius(15).fontColor(this.computer?.mode === mode ? this.colors().accent : this.colors().text)
+              .backgroundColor(this.computer?.mode === mode ? this.colors().accentSoft : this.colors().surface)
+              .enabled(!this.busy && (this.computer?.mode === mode ||
+                this.routes.some((value: ConnectionRoute) => value.mode === mode)))
+              .accessibilityDescription(this.computer?.mode === mode ? '当前线路' : '')
+              .onClick(() => this.switchRoute(mode))
+          })
+        }.width('100%')
+      }
+      if (!this.computer || this.repairing) {
+        Button('扫码配对').width('100%').height(46).backgroundColor(this.colors().accent)
+          .enabled(!this.busy).onClick(() => this.scan())
+        TextInput({text:this.pairText,placeholder:'粘贴配对链接'}).height(46)
+          .backgroundColor(this.colors().surface).fontColor(this.colors().text).onChange((value: string)=>{this.pairText=value;})
+        Button(this.busy?'正在连接…':'连接').width('100%').fontColor(this.colors().text)
+          .backgroundColor(this.colors().surface).enabled(!this.busy && !!this.pairText.trim()).onClick(() => this.pair())
+      }
+      if (this.routeNotice || this.notice) Text(this.routeNotice || this.notice).fontSize(13).fontColor(this.colors().textSub)
+      if (this.computer) {
+        Button('移除此配对').enabled(!this.busy).backgroundColor(Color.Transparent).fontColor(this.colors().danger)
+          .onClick(() => {
+            if (this.computer?.hostId) Prefs.setString('routes:' + this.computer.hostId, '[]');
+            clearTimeout(this.retry);
+            ComputerVault.clear(); this.home(); this.api=null; this.computer=null; this.online=false;
+            this.routes=[]; this.routeNotice=''; this.repairing=false; this.notice=''; this.pairText='';
+            this.threads=[]; this.models=[];
+          })
       }
     }.padding(20).width('100%').backgroundColor(this.colors().bg)
   }
@@ -602,7 +730,11 @@ struct Index {
     }.padding(20).backgroundColor(this.colors().bg).width('100%')
   }
 
-  private openSheet(kind: string): void { this.sheetKind=kind; this.sheetOpen=true; }
+  private openSheet(kind: string): void {
+    this.sheetKind=kind;
+    this.sheetOpen=true;
+    if (kind === 'pair') this.refreshRoutes();
+  }
   @Builder
   private activeSheet() {
     if(this.sheetKind==='pair') this.pairSheet()
@@ -645,7 +777,10 @@ struct Index {
         }.width('100%').height('100%').backgroundColor('#55000000')
       }
     }.width('100%').height('100%').backgroundColor(this.colors().bg)
-      .onAreaChange((_old: Area,area: Area)=>{this.wide=Number(area.width)>=690;})
+      .onAreaChange((_old: Area,area: Area)=>{
+        const wide = Number(area.width) >= 690;
+        if (wide !== this.wide) this.wide = wide;
+      })
       .bindSheet($$this.sheetOpen,this.activeSheet(),{height:SheetSize.FIT_CONTENT,title:{title:this.sheetKind==='pair'?'连接电脑':this.sheetKind==='model'?'模型设置':'添加附件'}})
   }
 }
