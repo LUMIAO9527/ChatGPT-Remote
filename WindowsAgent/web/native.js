@@ -367,7 +367,7 @@
         if(!this.preview)storeSet(STORAGE,JSON.stringify({...this.device,routes:this.routes}));
         this.restorePending();
         this.connected=host.status==='connected'||this.preview;this.renderConnection();
-        if(!this.connected){this.offline('已连到电脑，桌面会话暂不可用。');return;}
+        if(!this.connected){this.offline('设备已配对，ChatGPT 会话暂不可用。');return;}
         this.banner('');await Promise.all([this.loadThreads(true),this.loadModels(),this.loadProjects()]);if(attempt!==this.connectionAttempt||token!==this.token)return;
         const saved=this.preview?(this.scene==='empty'?null:'preview-design'):this.transferThread||storeGet(this.selectedKey());
         this.transferThread='';
@@ -400,7 +400,7 @@
       const project=this.projects.find(row=>row.id===(this.thread?.projectId||this.draftProject));
       const location=project?.name||text(this.thread?.cwd||this.draftCwd).split(/[\\/]/).filter(Boolean).pop();
       $('nativeConnectionLabel').textContent=[location,this.hostName()].filter(Boolean).join(' · ');
-      $('nativeConnectionDot').dataset.state=this.connected?'online':'connecting';
+      $('nativeConnectionDot').dataset.state=this.connected?'online':this.host?'offline':'connecting';
     }
     renderConnection(){$('nativeDrawerHost').textContent=this.hostName();this.renderHeader();this.renderComposer();}
     offline(message){this.connected=false;this.streamReady=false;this.renderConnection();this.banner(message,'重试连接',()=>{if(this.preview){this.connected=true;this.renderConnection();this.banner('');}else this.connect();});if(!this.preview&&this.token&&!document.hidden){clearTimeout(this.retryTimer);this.retryTimer=setTimeout(()=>this.connect(),7000);}}

@@ -42,8 +42,9 @@ class Bridge:
                       'account/workspaceRouting/updated'}
     THREAD_SOURCES = ['appServer', 'cli', 'vscode', 'exec', 'unknown']
 
-    def __init__(self, runtime, store: Store, host_id: str = 'local', *, reconnect=True):
+    def __init__(self, runtime, store: Store, host_id: str = 'local', *, reconnect=True, host_pairing=False):
         self.runtime, self.store, self.host_id = runtime, store, host_id
+        self.pairing_owner = f'host:{host_id}' if host_pairing else None
         self.owner = self.store.meta('owner')
         self.scope = self.store.meta('scope')
         self.generation = 0
@@ -185,7 +186,7 @@ class Bridge:
         if self.owner and not device['follow_account'] and device['owner'] != self.owner:
             raise BridgeError(403, 'device_account_mismatch')
         return [{'hostId': self.host_id, 'accountScope': self.scope,
-                 'status': 'unavailable' if self.frozen or not self.runtime.connected else 'connected',
+                 'status': 'connected' if self._active_owner() else 'unavailable',
                  'attachmentMode': self.runtime.attachment_mode,
                  'sharedDesktopVerified': False,
                  'connectionError': self.connection_error,
@@ -196,21 +197,28 @@ class Bridge:
                                   'routeTransfer': True},
                  'generation': self.runtime.generation}]
 
+    def _active_owner(self):
+        if not self.frozen and self.runtime.connected and self.generation == self.runtime.generation:
+            return self.owner
+        return None
+
     def issue_ticket(self, follow_account=False):
-        if self.frozen or not self.owner or not self.runtime.connected or self.generation != self.runtime.generation:
-            raise BridgeError(503, 'account_identity_unavailable')
         if type(follow_account) is not bool:
             raise BridgeError(400, 'invalid_follow_account')
-        return {'ticket': self.store.issue_ticket(self.owner, follow_account),
+        owner = (self.pairing_owner if follow_account else None) or self._active_owner()
+        if not owner:
+            raise BridgeError(503, 'account_identity_unavailable')
+        return {'ticket': self.store.issue_ticket(owner, follow_account),
                 'expiresIn': 120, 'followAccount': follow_account}
 
     def pair(self, ticket, name='Phone'):
-        if self.frozen or not self.owner or not self.runtime.connected or self.generation != self.runtime.generation:
+        owner = self._active_owner()
+        if not owner and not self.pairing_owner:
             raise BridgeError(503, 'account_identity_unavailable')
         if not isinstance(ticket, str) or not 10 <= len(ticket) <= 256 or not isinstance(name, str) or len(name) > 100:
             raise BridgeError(400, 'invalid_pairing')
         try:
-            return self.store.pair(ticket, name.strip() or 'Phone', self.owner)
+            return self.store.pair(ticket, name.strip() or 'Phone', owner, self.pairing_owner)
         except ValueError:
             raise BridgeError(403, 'invalid_or_expired_ticket') from None
 
@@ -241,8 +249,10 @@ class Bridge:
         return {'deviceId': device_id, 'token': token, 'followAccount': device['follow_account']}
 
     def device_state(self):
-        return {'devices': self.store.devices(self.owner), 'ticketPending': self.store.ticket_pending(self.owner),
-                'accountReady': bool(self.runtime.connected and not self.frozen and self.generation == self.runtime.generation)}
+        owner = self._active_owner()
+        return {'devices': self.store.devices(self.owner),
+                'ticketPending': self.store.ticket_pending(owner, self.pairing_owner),
+                'accountReady': bool(owner), 'pairingReady': bool(owner or self.pairing_owner)}
 
     def rename_device(self, ident, name):
         if not isinstance(ident, str) or not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:

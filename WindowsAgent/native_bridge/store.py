@@ -84,14 +84,16 @@ class Store:
         with self.db:
             self.db.execute('DELETE FROM tickets')
 
-    def ticket_pending(self, owner: str | None):
-        return self.db.execute('SELECT 1 FROM tickets WHERE owner=? AND expires>?',
-                               (owner, time.time())).fetchone() is not None
+    def ticket_pending(self, owner: str | None, host_owner: str | None = None):
+        return self.db.execute('SELECT 1 FROM tickets WHERE owner IN (?,?) AND expires>?',
+                               (owner, host_owner, time.time())).fetchone() is not None
 
-    def pair(self, ticket: str, name: str, owner: str):
+    def pair(self, ticket: str, name: str, owner: str | None, host_owner: str | None = None):
         with self.db:
             row = self.db.execute('SELECT * FROM tickets WHERE ticket=?', (digest(ticket),)).fetchone()
-            if not row or row['owner'] != owner or row['expires'] < time.time():
+            if not row or row['expires'] <= time.time():
+                raise ValueError('invalid_ticket')
+            if row['owner'] != owner and not (row['follow_account'] and row['owner'] == host_owner):
                 raise ValueError('invalid_ticket')
             self.db.execute('DELETE FROM tickets WHERE ticket=?', (digest(ticket),))
             token, device = secrets.token_urlsafe(40), secrets.token_hex(16)

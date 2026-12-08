@@ -1,5 +1,6 @@
 """Synthetic protocol tests: no credentials, desktop mutations, or model calls."""
 import asyncio
+from contextlib import AsyncExitStack
 import copy
 import os
 import sqlite3
@@ -621,6 +622,50 @@ class CoreTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(good.status, 200)
             stale = await client.get('/v1/threads', params={'hostId': 'local', 'accountScope': 'old'}, headers=headers)
             self.assertEqual(stale.status, 409)
+
+    async def test_nx_host_pairing_works_before_an_account_connects(self):
+        runtime = FakeRuntime()
+        management = {'X-Management-Token': 'synthetic-management-token-for-tests'}
+        async with AsyncExitStack() as stack:
+            store = Store(self.path.parent / 'offline' / 'native.sqlite3')
+            stack.callback(store.close)
+            bridge = Bridge(runtime, store, host_id='nx-test', reconnect=False, host_pairing=True)
+            stack.push_async_callback(bridge.close)
+            client = await stack.enter_async_context(TestClient(TestServer(make_app(bridge, management['X-Management-Token']))))
+            bound = await client.post('/v1/pair', json={'action': 'ticket'}, headers=management)
+            self.assertEqual(bound.status, 503)
+            denied = await client.post('/v1/pair', json={'action': 'ticket', 'followAccount': True})
+            self.assertEqual(denied.status, 403)
+            issued = await client.post('/v1/pair', json={'action': 'ticket', 'followAccount': True}, headers=management)
+            self.assertEqual(issued.status, 200)
+            ticket = (await issued.json())['ticket']
+            status = await (await client.get('/v1/manage', headers=management)).json()
+            self.assertFalse(status['accountReady'])
+            self.assertTrue(status['pairingReady'])
+            self.assertTrue(status['ticketPending'])
+            paired = await client.post('/v1/pair', json={'ticket': ticket})
+            self.assertEqual(paired.status, 200)
+            device = await paired.json()
+            self.assertTrue(device['followAccount'])
+            self.assertEqual((await client.post('/v1/pair', json={'ticket': ticket})).status, 403)
+            status = await (await client.get('/v1/manage', headers=management)).json()
+            self.assertFalse(status['ticketPending'])
+            self.assertEqual(status['devices'][0]['id'], device['deviceId'])
+            headers = {'Authorization': 'Bearer ' + device['token']}
+            hosts = await (await client.get('/v1/hosts', headers=headers)).json()
+            self.assertEqual(hosts['hosts'][0]['status'], 'unavailable')
+            self.assertIsNone(hosts['hosts'][0]['accountScope'])
+            target = {'hostId': 'nx-test', 'accountScope': 'unknown'}
+            self.assertEqual((await client.get('/v1/threads', params=target, headers=headers)).status, 503)
+            self.assertFalse(runtime.calls)
+            await bridge.start()
+            target['accountScope'] = bridge.scope
+            self.assertEqual((await client.get('/v1/threads', params=target, headers=headers)).status, 200)
+            runtime.identity['account']['userId'] = 'synthetic-user-b'
+            await bridge.refresh_account()
+            self.assertEqual((await client.get('/v1/threads', params=target, headers=headers)).status, 409)
+            target['accountScope'] = bridge.scope
+            self.assertEqual((await client.get('/v1/threads', params=target, headers=headers)).status, 200)
 
 
 if __name__ == '__main__':

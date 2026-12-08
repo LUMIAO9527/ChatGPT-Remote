@@ -171,7 +171,7 @@ async def serve(args):
         native = create_runtime(args)
         store = Store(directory / 'native.sqlite3')
         store.clear_tickets()
-        bridge = Bridge(native, store, host_id=args.host_id)
+        bridge = Bridge(native, store, host_id=args.host_id, host_pairing=bool(args.desktop_host_status))
         runner = site = None
         state_file, wrote_state = directory / 'server.json', False
         try:
